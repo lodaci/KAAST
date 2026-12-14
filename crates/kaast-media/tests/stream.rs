@@ -108,87 +108,17 @@ fn check_recording(name: &str, received: &[ReceivedFrame], sent_video: usize) {
         .args(["-f", "null", "-"])
         .output()
         .unwrap();
-    if !(decode.status.success() && decode.stderr.is_empty()) {
-        // Dettagli per capire quale pacchetto audio rifiuta il decoder.
-        let audio: Vec<_> = received
-            .iter()
-            .filter(|f| f.track == Track::Audio)
-            .collect();
-        let describe = |f: &&ReceivedFrame| {
-            let head: Vec<String> = f.data.iter().take(4).map(|b| format!("{b:02x}")).collect();
-            format!("pts {} len {} [{}]", f.pts_us, f.data.len(), head.join(" "))
-        };
-        // Pacchetti non "normali": codice di frame diverso da 0 o troppo grandi.
-        let unusual: Vec<_> = audio
-            .iter()
-            .filter(|f| f.data.is_empty() || f.data[0] & 3 != 0 || f.data.len() > 1276)
-            .copied()
-            .collect();
-        // Pacchetti audio come li vede il demuxer: quelli con dimensioni mai ricevute.
-        let listing = std::process::Command::new("ffprobe")
-            .args([
-                "-v",
-                "error",
-                "-select_streams",
-                "a",
-                "-show_entries",
-                "packet=pts,size,flags",
-                "-of",
-                "csv=p=0",
-            ])
-            .arg(&out)
-            .output()
-            .unwrap();
-        let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
-        let sizes: std::collections::HashSet<usize> = audio.iter().map(|f| f.data.len()).collect();
-        let foreign: Vec<&str> = listing
-            .lines()
-            .filter(|l| {
-                l.split(',')
-                    .nth(1)
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .is_none_or(|n| !sizes.contains(&n))
-            })
-            .take(6)
-            .collect();
-        // Lo stesso controllo su un MKV Opus creato da FFmpeg stesso.
-        let reference = fixtures().join("riferimento_opus.mkv");
-        let make = std::process::Command::new("ffmpeg")
-            .args([
-                "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", "-ac", "2", "-c:a", "libopus",
-            ])
-            .arg(&reference)
-            .status()
-            .unwrap();
-        let ref_decode = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-xerror", "-i"])
-            .arg(&reference)
-            .args(["-f", "null", "-"])
-            .output()
-            .unwrap();
-        eprintln!(
-            "nostro: uscita {:?}; riferimento (creato: {make}): uscita {:?}, stderr {:?}",
-            decode.status.code(),
-            ref_decode.status.code(),
-            String::from_utf8_lossy(&ref_decode.stderr)
-        );
-        eprintln!(
-            "ffprobe: {} pacchetti audio nel file, {} ricevuti; estranei: {foreign:?}",
-            listing.lines().count(),
-            audio.len()
-        );
-        let mut by_size = audio.clone();
-        by_size.sort_by_key(|f| std::cmp::Reverse(f.data.len()));
-        panic!(
-            "il file salvato non si decodifica: {}\nprimi: {:?}\nultimi: {:?}\npiù grandi: {:?}\ninsoliti ({}): {:?}",
-            String::from_utf8_lossy(&decode.stderr),
-            audio.iter().take(3).map(describe).collect::<Vec<_>>(),
-            audio.iter().rev().take(3).map(describe).collect::<Vec<_>>(),
-            by_size.iter().take(4).map(describe).collect::<Vec<_>>(),
-            unusual.len(),
-            unusual.iter().take(6).map(describe).collect::<Vec<_>>(),
-        );
-    }
+    // FFmpeg 8 stampa questo messaggio del parser Opus anche per un MKV creato da sé
+    // stesso con libopus, e la decodifica va comunque a buon fine: non è un errore del file.
+    let errors: Vec<_> = String::from_utf8_lossy(&decode.stderr)
+        .lines()
+        .filter(|l| !l.ends_with("Error parsing Opus packet header."))
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        decode.status.success() && errors.is_empty(),
+        "il file salvato non si decodifica: {errors:?}"
+    );
 }
 
 fn check(name: &str) {
