@@ -38,6 +38,8 @@ services:
     network_mode: host
     environment:
       KAAST_PUBLIC_IP: ${KAAST_PUBLIC_IP:-}
+      KAAST_RELAY_IP: ${KAAST_RELAY_IP:-}
+      KAAST_TURN_ALLOW_PEER: ${KAAST_TURN_ALLOW_PEER:-}
     command:
       - --no-cli
       - --no-tls
@@ -54,6 +56,9 @@ services:
       # Indirizzo pubblico, anche sui VPS che lo tengono dietro un NAT (AWS, Google Cloud):
       # KAAST_PUBLIC_IP oppure rilevato da solo all'avvio.
       - --external-ip=$${KAAST_PUBLIC_IP:-$$(detect-external-ip)}
+      # Un solo indirizzo locale per il relay (non quelli interni di Docker): quello della
+      # scheda di rete principale, o KAAST_RELAY_IP.
+      - --relay-ip=$${KAAST_RELAY_IP:-$$(hostname -I | awk '{print $$1}')}
       # Il relay non deve diventare una porta verso le reti private del server.
       - --no-multicast-peers
       - --denied-peer-ip=10.0.0.0-10.255.255.255
@@ -61,6 +66,8 @@ services:
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=100.64.0.0-100.127.255.255
       - --denied-peer-ip=169.254.0.0-169.254.255.255
+      # Server di casa: il PC che ospita la visione sta nella stessa rete privata.
+      - --allowed-peer-ip=$${KAAST_TURN_ALLOW_PEER:-0.0.0.0}
       - --log-file=stdout
       - --simple-log
 

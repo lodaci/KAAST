@@ -8,6 +8,10 @@ vanno direttamente dall'host agli spettatori.
 Se il collegamento diretto non è possibile, il server può fare anche da relay TURN:
 in quel caso audio e video passano da lì (vedi più sotto).
 
+**Server di casa** (per esempio un Intel NUC sempre acceso): segui
+[casa/README.md](casa/README.md), che aggiunge DNS dinamico, porte del router e un
+controllo della rete.
+
 Il server è leggero: basta il VPS più piccolo di qualunque fornitore (1 CPU, 1-2 GB di
 RAM, pochi euro al mese) o un computer di casa sempre acceso con le porte 80 e 443 aperte
 verso Internet.
