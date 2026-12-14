@@ -101,16 +101,19 @@ pub struct HostRoom {
 impl HostRoom {
     /// Apre una stanza sul server. `cfg` descrive cosa verrà inviato (codec video e audio),
     /// `info` arriva a ogni spettatore insieme all'offerta.
-    pub fn open(url: &str, cfg: PeerConfig, info: StreamInfo) -> Result<Self, NetError> {
+    pub fn open(url: &str, mut cfg: PeerConfig, info: StreamInfo) -> Result<Self, NetError> {
         let mut client = SignalClient::connect(url)?;
         client.send(&ClientMsg::Host)?;
         match client.recv()? {
-            ServerMsg::Hosted { code, .. } => Ok(Self {
-                client,
-                code,
-                cfg,
-                info,
-            }),
+            ServerMsg::Hosted { code, turn, .. } => {
+                cfg.offer_turn(turn);
+                Ok(Self {
+                    client,
+                    code,
+                    cfg,
+                    info,
+                })
+            }
             other => Err(server_error(other)),
         }
     }
@@ -184,11 +187,18 @@ pub struct JoinedRoom {
 /// Entra nella stanza `code` e si collega direttamente all'host.
 /// `cfg` dice da quale indirizzo locale passa il traffico WebRTC e quali server STUN usare
 /// (di solito `PeerConfig::receiver(local_ip()).with_internet()`).
-pub fn join_room(url: &str, code: &SessionCode, cfg: PeerConfig) -> Result<JoinedRoom, NetError> {
+pub fn join_room(
+    url: &str,
+    code: &SessionCode,
+    mut cfg: PeerConfig,
+) -> Result<JoinedRoom, NetError> {
     let mut client = SignalClient::connect(url)?;
     client.send(&ClientMsg::Join { code: code.clone() })?;
     let host_id = match client.recv()? {
-        ServerMsg::Joined { host_id, .. } => host_id,
+        ServerMsg::Joined { host_id, turn, .. } => {
+            cfg.offer_turn(turn);
+            host_id
+        }
         other => return Err(server_error(other)),
     };
     loop {

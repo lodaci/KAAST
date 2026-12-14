@@ -24,6 +24,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
+      # coturn per provare il relay TURN (su Windows quel test si salta da solo).
+      - name: Installa coturn
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y coturn
       - run: cargo test
 
   desktop:

@@ -72,6 +72,7 @@ impl Hub {
             ServerMsg::Hosted {
                 code,
                 peer_id: from,
+                turn: None,
             },
         )]
     }
@@ -96,6 +97,7 @@ impl Hub {
                     code,
                     peer_id: from,
                     host_id,
+                    turn: None,
                 },
             ),
             (host_id, ServerMsg::PeerJoined { peer_id: from }),
@@ -171,7 +173,8 @@ mod tests {
                 ServerMsg::Joined {
                     code,
                     peer_id: 2,
-                    host_id: 1
+                    host_id: 1,
+                    turn: None,
                 }
             )
         );

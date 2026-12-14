@@ -11,6 +11,7 @@ use str0m::net::{Protocol, Receive};
 use str0m::rtp::{Extension, ExtensionSerializer, ExtensionValues};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 
+use crate::turn::{Incoming, TurnClient};
 use crate::{
     init_crypto, NetError, OutgoingFrame, PeerConfig, PeerEvent, ReceivedFrame, Track, VideoFormat,
 };
@@ -21,6 +22,8 @@ const RTP_OFFSET_US: i64 = 10_000_000;
 const POLL_SLICE: Duration = Duration::from_micros(500);
 /// Attesa massima per ogni server STUN.
 const STUN_TIMEOUT: Duration = Duration::from_millis(700);
+/// Attesa massima per ogni server TURN.
+const TURN_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Tempo concesso dopo la chiusura per spedire i pacchetti ancora in coda.
 const CLOSE_GRACE: Duration = Duration::from_millis(300);
 /// Pacchetti video trattenuti per i reinvii: un keyframe 4K occupa centinaia di pacchetti.
@@ -101,7 +104,13 @@ fn build_rtc(cfg: &PeerConfig, receiving: bool) -> Rtc {
     b.build(Instant::now())
 }
 
-fn bind(cfg: &PeerConfig, rtc: &mut Rtc) -> Result<UdpSocket, NetError> {
+/// Socket della connessione con i suoi candidati ICE già aggiunti a `rtc`.
+struct Transport {
+    socket: UdpSocket,
+    turn: Option<TurnClient>,
+}
+
+fn bind(cfg: &PeerConfig, rtc: &mut Rtc) -> Result<Transport, NetError> {
     let socket = UdpSocket::bind(SocketAddr::new(cfg.bind_ip, 0))?;
     // I buffer predefiniti (su Windows anche solo 8-64 KB) non reggono i picchi di un
     // keyframe: pacchetti persi già in rete locale. Il sistema può ridurli, non è un errore.
@@ -109,33 +118,69 @@ fn bind(cfg: &PeerConfig, rtc: &mut Rtc) -> Result<UdpSocket, NetError> {
     let _ = sock.set_recv_buffer_size(4 << 20);
     let _ = sock.set_send_buffer_size(1 << 20);
     let addr = socket.local_addr()?;
-    let candidate = Candidate::host(addr, "udp").map_err(|e| NetError::Candidate(e.to_string()))?;
-    rtc.add_local_candidate(candidate);
+    let add = |rtc: &mut Rtc, c: Result<Candidate, _>, what: &str| match c {
+        Ok(c) => {
+            rtc.add_local_candidate(c);
+            true
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "candidato {what} non valido");
+            false
+        }
+    };
+    if !cfg.relay_only {
+        let candidate =
+            Candidate::host(addr, "udp").map_err(|e| NetError::Candidate(e.to_string()))?;
+        rtc.add_local_candidate(candidate);
+    }
     // Indirizzo pubblico visto da Internet: permette il collegamento diretto attraverso il router.
-    if !cfg.stun_servers.is_empty() {
-        match crate::stun::public_address(&socket, &cfg.stun_servers, STUN_TIMEOUT) {
-            Some(public) if public != addr => {
-                tracing::info!(%public, local = %addr, "indirizzo pubblico trovato con STUN");
-                match Candidate::server_reflexive(public, addr, "udp") {
-                    Ok(c) => {
-                        rtc.add_local_candidate(c);
-                    }
-                    Err(e) => tracing::warn!(error = %e, "candidato STUN non valido"),
-                }
+    let mut public = None;
+    if !cfg.relay_only && !cfg.stun_servers.is_empty() {
+        public = crate::stun::public_address(&socket, &cfg.stun_servers, STUN_TIMEOUT);
+        match public {
+            Some(p) if p != addr => {
+                tracing::info!(public = %p, local = %addr, "indirizzo pubblico trovato con STUN");
+                add(rtc, Candidate::server_reflexive(p, addr, "udp"), "STUN");
             }
             Some(_) => {}
-            None => {
-                tracing::warn!("nessun server STUN ha risposto: solo collegamento in rete locale")
-            }
+            None => tracing::warn!("nessun server STUN ha risposto"),
         }
     }
-    Ok(socket)
+    // Relay: l'ultima risorsa quando nessun collegamento diretto riesce.
+    let mut turn = None;
+    if let Some(creds) = &cfg.turn {
+        match crate::turn::allocate(&socket, creds, TURN_TIMEOUT) {
+            Some(a) => {
+                tracing::info!(relay = %a.relayed, "relay TURN pronto");
+                // Il server TURN vede anche l'indirizzo pubblico: utile se lo STUN non ha risposto.
+                if let (None, Some(mapped), false) = (public, a.mapped, cfg.relay_only) {
+                    if mapped != addr {
+                        add(
+                            rtc,
+                            Candidate::server_reflexive(mapped, addr, "udp"),
+                            "STUN",
+                        );
+                    }
+                }
+                if add(rtc, Candidate::relayed(a.relayed, addr, "udp"), "TURN") {
+                    turn = Some(a.client);
+                }
+            }
+            None => tracing::warn!("relay TURN non disponibile"),
+        }
+    }
+    if cfg.relay_only && turn.is_none() {
+        return Err(NetError::Candidate(
+            "relay TURN richiesto ma non disponibile".into(),
+        ));
+    }
+    Ok(Transport { socket, turn })
 }
 
 /// Offerta dell'host per uno spettatore, in attesa della risposta.
 pub struct SenderOffer {
     rtc: Rtc,
-    socket: UdpSocket,
+    transport: Transport,
     pending: SdpPendingOffer,
     video_mid: Option<Mid>,
     audio_mid: Option<Mid>,
@@ -145,7 +190,7 @@ pub struct SenderOffer {
 impl SenderOffer {
     pub fn new(cfg: &PeerConfig) -> Result<Self, NetError> {
         let mut rtc = build_rtc(cfg, false);
-        let socket = bind(cfg, &mut rtc)?;
+        let transport = bind(cfg, &mut rtc)?;
         let mut change = rtc.sdp_api();
         let video_mid = cfg
             .video
@@ -156,7 +201,7 @@ impl SenderOffer {
         let (offer, pending) = change.apply().expect("almeno una traccia nell'offerta");
         Ok(Self {
             rtc,
-            socket,
+            transport,
             pending,
             video_mid,
             audio_mid,
@@ -178,7 +223,7 @@ impl SenderOffer {
         let state = LoopState::sender(self.video_mid, self.audio_mid);
         let thread = std::thread::Builder::new()
             .name("kaast-sender".into())
-            .spawn(move || run(self.rtc, self.socket, cmd_rx, evt_tx, state))?;
+            .spawn(move || run(self.rtc, self.transport, cmd_rx, evt_tx, state))?;
         Ok(SenderPeer {
             commands: cmd_tx,
             events: evt_rx,
@@ -233,14 +278,14 @@ impl ReceiverPeer {
     /// Accetta l'offerta dell'host. Restituisce la connessione e la risposta SDP da rimandare.
     pub fn accept(cfg: &PeerConfig, offer_sdp: &str) -> Result<(Self, String), NetError> {
         let mut rtc = build_rtc(cfg, true);
-        let socket = bind(cfg, &mut rtc)?;
+        let transport = bind(cfg, &mut rtc)?;
         let offer = SdpOffer::from_sdp_string(offer_sdp)?;
         let answer = rtc.sdp_api().accept_offer(offer)?;
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (evt_tx, evt_rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("kaast-receiver".into())
-            .spawn(move || run(rtc, socket, cmd_rx, evt_tx, LoopState::receiver()))?;
+            .spawn(move || run(rtc, transport, cmd_rx, evt_tx, LoopState::receiver()))?;
         Ok((
             Self {
                 commands: cmd_tx,
@@ -322,13 +367,21 @@ impl LoopState {
 
 fn run(
     mut rtc: Rtc,
-    socket: UdpSocket,
+    transport: Transport,
     commands: Receiver<Command>,
     events: Sender<PeerEvent>,
     mut state: LoopState,
 ) -> Result<(), NetError> {
+    let Transport { socket, mut turn } = transport;
     let mut buf = vec![0u8; 2000];
     let local = socket.local_addr()?;
+    // Messaggi di controllo TURN da spedire al server (permessi, rinnovi).
+    let mut turn_out: Vec<Vec<u8>> = Vec::new();
+    let send = |data: &[u8], to: SocketAddr| {
+        if let Err(e) = socket.send_to(data, to) {
+            tracing::debug!("invio UDP non riuscito: {e}");
+        }
+    };
     // Socket non bloccante e attese brevi con `thread::sleep`: su Windows il timeout di
     // lettura del socket ha una risoluzione di ~15 ms, troppo grossolana per il ritmo
     // di invio di str0m (l'audio restava indietro e veniva scartato).
@@ -337,14 +390,22 @@ fn run(
     let mut closing: Option<Instant> = None;
     loop {
         // Svuota l'output di str0m fino al prossimo timeout.
-        let timeout = loop {
+        let rtc_timeout = loop {
             match rtc.poll_output()? {
                 Output::Timeout(t) => break t,
-                Output::Transmit(t) => {
-                    if let Err(e) = socket.send_to(&t.contents, t.destination) {
-                        tracing::debug!("invio UDP non riuscito: {e}");
+                Output::Transmit(t) => match turn.as_mut() {
+                    // Dal candidato relay: il pacchetto va incapsulato e spedito al server.
+                    Some(tc) if t.source == tc.relayed() => {
+                        let wrapped =
+                            tc.wrap(Instant::now(), t.destination, &t.contents, &mut turn_out);
+                        let server = tc.server();
+                        for m in turn_out.drain(..) {
+                            send(&m, server);
+                        }
+                        send(&wrapped, server);
                     }
-                }
+                    _ => send(&t.contents, t.destination),
+                },
                 Output::Event(e) => {
                     if !handle_event(e, &mut state, &events) {
                         return Ok(());
@@ -352,6 +413,20 @@ fn run(
                 }
             }
         };
+
+        // Rinnovi e ritrasmissioni del relay.
+        let mut timeout = rtc_timeout;
+        if let Some(tc) = turn.as_mut() {
+            let now = Instant::now();
+            if tc.next_timeout() <= now {
+                tc.poll(now, &mut turn_out);
+                let server = tc.server();
+                for m in turn_out.drain(..) {
+                    send(&m, server);
+                }
+            }
+            timeout = timeout.min(tc.next_timeout());
+        }
 
         // Un frame video in attesa da più di 30 ms è completo: nessuna parte nuova è arrivata.
         if state
@@ -367,6 +442,10 @@ fn run(
         if let Some(deadline) = closing {
             if Instant::now() >= deadline {
                 rtc.disconnect();
+                // Libera subito il relay sul server invece di aspettarne la scadenza.
+                if let Some(tc) = &turn {
+                    send(&tc.release(), tc.server());
+                }
                 return Ok(());
             }
         } else {
@@ -396,13 +475,28 @@ fn run(
         let input = match socket.recv_from(&mut buf) {
             Ok((n, source)) => {
                 buf.truncate(n);
-                match buf.as_slice().try_into() {
+                let now = Instant::now();
+                let (source, destination, range) = match turn.as_mut() {
+                    Some(tc) => match tc.handle(now, source, &buf, &mut turn_out) {
+                        Incoming::Data { peer, range } => (peer, tc.relayed(), range),
+                        Incoming::Handled => {
+                            let server = tc.server();
+                            for m in turn_out.drain(..) {
+                                send(&m, server);
+                            }
+                            continue;
+                        }
+                        Incoming::NotTurn => (source, local, 0..n),
+                    },
+                    None => (source, local, 0..n),
+                };
+                match buf[range].try_into() {
                     Ok(contents) => Input::Receive(
-                        Instant::now(),
+                        now,
                         Receive {
                             proto: Protocol::Udp,
                             source,
-                            destination: local,
+                            destination,
                             contents,
                         },
                     ),

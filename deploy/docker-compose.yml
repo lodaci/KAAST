@@ -1,5 +1,7 @@
-# Server pubblico di KAAST: server delle stanze dietro HTTPS.
+# Server pubblico di KAAST: server delle stanze dietro HTTPS e, a richiesta, relay TURN.
 #   KAAST_DOMAIN=203-0-113-7.sslip.io docker compose up -d --build
+# Con il relay (vedi README.md):
+#   KAAST_DOMAIN=... KAAST_TURN_SECRET=... docker compose --profile relay up -d --build
 services:
   signal:
     build:
@@ -8,6 +10,9 @@ services:
     restart: unless-stopped
     environment:
       KAAST_MAX_VIEWERS: "5"
+      # Senza segreto il relay non viene offerto.
+      KAAST_TURN_URLS: "turn:${KAAST_DOMAIN}:3478"
+      KAAST_TURN_SECRET: ${KAAST_TURN_SECRET:-}
 
   caddy:
     image: caddy:2
@@ -23,6 +28,41 @@ services:
       - caddy_config:/config
     depends_on:
       - signal
+
+  # Relay TURN: usato solo quando host e spettatore non riescono a collegarsi direttamente.
+  # Rete dell'host: il relay apre una porta UDP per ogni partecipante (49160-49200).
+  turn:
+    image: coturn/coturn:4.6
+    profiles: [relay]
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      KAAST_PUBLIC_IP: ${KAAST_PUBLIC_IP:-}
+    command:
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${KAAST_TURN_SECRET:-}
+      - --realm=kaast
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      # 5 spettatori: al massimo 6 relay contemporanei, con margine.
+      - --total-quota=20
+      # Indirizzo pubblico, anche sui VPS che lo tengono dietro un NAT (AWS, Google Cloud):
+      # KAAST_PUBLIC_IP oppure rilevato da solo all'avvio.
+      - --external-ip=$${KAAST_PUBLIC_IP:-$$(detect-external-ip)}
+      # Il relay non deve diventare una porta verso le reti private del server.
+      - --no-multicast-peers
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --log-file=stdout
+      - --simple-log
 
 volumes:
   caddy_data:

@@ -1,7 +1,7 @@
 //! Strumento della Fase 0: trasmette un file locale agli spettatori di una stanza.
 //!
 //! ```text
-//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--lan] [--bind IP]
+//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--lan] [--relay] [--bind IP]
 //! ```
 //!
 //! Apre una stanza sul server di segnalazione e stampa il codice da dare agli amici.
@@ -20,7 +20,7 @@ use kaast_media::FileSource;
 use kaast_net::{local_ip, HostRoom, PeerConfig, RoomEvent, Viewers};
 
 const USAGE: &str =
-    "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--lan] [--bind IP]";
+    "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--lan] [--relay] [--bind IP]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 struct Args {
@@ -30,6 +30,7 @@ struct Args {
     wait: Option<usize>,
     bind: IpAddr,
     lan: bool,
+    relay: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -42,6 +43,7 @@ fn parse_args() -> Result<Args, String> {
         wait: None,
         bind: local_ip(),
         lan: false,
+        relay: false,
     };
     while let Some(flag) = it.next() {
         let mut value = || {
@@ -55,6 +57,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--wait" => args.wait = Some(value()?.parse().map_err(|_| "--wait non valido")?),
             "--lan" => args.lan = true,
+            "--relay" => args.relay = true,
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
         }
@@ -79,6 +82,8 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let mut cfg = PeerConfig::new(args.bind, Some(format));
     if !args.lan {
         cfg = cfg.with_internet();
+        // Tutto attraverso il relay TURN: per provarlo, o per non mostrare il proprio indirizzo.
+        cfg.relay_only = args.relay;
     }
     let room = HostRoom::open(&args.server, cfg, info.clone())?;
     println!(
