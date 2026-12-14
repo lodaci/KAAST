@@ -1,6 +1,6 @@
 # KAAST
 
-App open source per guardare video insieme a distanza (watch party). Chi ospita condivide un file video locale, inviato così com'è alla qualità originale, oppure schermo e audio del sistema; fino a 5 amici li vedono e sente in sincrono, fluidi e alla qualità originale, fino a 4K nell'MVP e 8K in seguito.
+App open source per guardare video insieme a distanza (watch party). Chi ospita condivide un file video locale, inviato così com'è alla qualità originale, oppure schermo e audio del sistema; fino a 5 amici guardano e ascoltano in sincrono, fino a 4K nell'MVP e 8K in seguito.
 
 > Stato: scheletro del progetto. La cattura e la codifica reali arrivano con il prototipo della Fase 0.
 
