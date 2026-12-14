@@ -16,6 +16,7 @@ Il piano dettagliato (requisiti, architettura, scelte tecnologiche, banda, fasi 
 | Spettatori | massimo 5 per sessione |
 | Contenuti | soprattutto video locali; lo schermo nero dei servizi con DRM non è una priorità |
 | Licenza | GPL-3.0-or-later |
+| Modalità file | nell'MVP: il video di un file locale arriva agli spettatori senza ricodifica |
 
 ## Scelte tecniche principali
 
@@ -23,4 +24,5 @@ Il piano dettagliato (requisiti, architettura, scelte tecnologiche, banda, fasi 
 - Cattura: Windows Graphics Capture e WASAPI su Windows; xdg-desktop-portal ScreenCast e PipeWire su Linux.
 - Codec: AV1 o HEVC 4:2:0 a 10 bit in hardware per i video (modalità *Fluida*), HEVC 4:4:4 per testo e desktop (modalità *Fedele*). Audio Opus 48 kHz.
 - Trasporto: WebRTC con str0m; P2P quando l'upload dell'host basta, SFU self-hostable come ripiego.
+- Modalità file: lettura dei container (MKV, MP4) con FFmpeg (libavformat), video inviato senza ricodifica, audio convertito in Opus; ricodifica solo se uno spettatore non decodifica il codec o se manca banda.
 - Distribuzione: Flatpak su Flathub per Linux, installer firmato per Windows.

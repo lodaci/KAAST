@@ -1,6 +1,6 @@
 # KAAST
 
-App open source per guardare video insieme a distanza (watch party). Chi ospita condivide schermo e audio del sistema; fino a 5 amici li vedono e sente in sincrono, fluidi e alla qualità originale, fino a 4K nell'MVP e 8K in seguito.
+App open source per guardare video insieme a distanza (watch party). Chi ospita condivide un file video locale, inviato così com'è alla qualità originale, oppure schermo e audio del sistema; fino a 5 amici li vedono e sente in sincrono, fluidi e alla qualità originale, fino a 4K nell'MVP e 8K in seguito.
 
 > Stato: scheletro del progetto. La cattura e la codifica reali arrivano con il prototipo della Fase 0.
 
@@ -10,7 +10,7 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 | --- | --- |
 | `crates/kaast-core` | tipi condivisi: modalità *Fluida* e *Fedele*, codec, configurazione dello stream, codici di sessione |
 | `crates/kaast-capture` | interfacce di cattura video e audio, sorgente di prova, segnaposto per Windows (WGC, WASAPI) e Linux (portale, PipeWire) |
-| `crates/kaast-codec` | scelta del codec in base alla GPU (AV1 o HEVC 4:2:0 per i video, HEVC 4:4:4 per il desktop) e interfaccia degli encoder |
+| `crates/kaast-codec` | scelta del codec in base alla GPU (AV1 o HEVC 4:2:0 per i video, HEVC 4:4:4 per il desktop), interfaccia degli encoder e piano della modalità file (invio diretto o ricodifica) |
 | `crates/kaast-signal` | server di segnalazione WebSocket: stanze con codice, inoltro di offerte e candidati WebRTC |
 | `apps/kaast-desktop` | app desktop Tauri 2 (UI in `ui/`, core Rust in `src-tauri/`) |
 
@@ -44,7 +44,7 @@ Il server non vede mai audio o video: inoltra solo i messaggi che servono ad apr
 ## Roadmap
 
 1. **Fase 0, prototipo (Windows):** cattura WGC e WASAPI, codifica AV1 o HEVC in GPU, riproduzione locale con audio sincronizzato.
-2. **Fase 1, MVP:** Windows e Linux Fedora/Bazzite, un host e più spettatori, TURN e segnalazione, Flatpak e installer.
+2. **Fase 1, MVP:** modalità file (video locale senza ricodifica, audio in Opus, play/pausa/salto sincronizzati), Windows e Linux Fedora/Bazzite, un host e più spettatori, TURN e segnalazione, Flatpak e installer.
 3. **Fase 2, qualità:** SFU self-hostable, 4K HDR e 8K, modalità *Fedele* 4:4:4, bitrate adattivo.
 4. **Fase 3, prodotto:** macOS, audio 5.1, chat e reazioni, aggiornamenti automatici.
 

@@ -2,7 +2,10 @@
 //!
 //! Le implementazioni hardware (NVENC, Quick Sync, AMF, VAAPI) arriveranno dietro
 //! il trait [`VideoEncoder`]. Qui c'è già la logica che sceglie il codec in base
-//! alle capacità della GPU e alla modalità scelta.
+//! alle capacità della GPU e alla modalità scelta, e in [`file_plan`] quella che
+//! decide se un file locale può essere inviato senza ricodifica.
+
+pub mod file_plan;
 
 use kaast_core::{ChromaFormat, Mode, Resolution, VideoCodec};
 
