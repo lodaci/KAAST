@@ -20,7 +20,3 @@ path = "src/bin/kaast-file.rs"
 [[bin]]
 name = "kaast-host"
 path = "src/bin/kaast-host.rs"
-
-[[bin]]
-name = "kaast-viewer"
-path = "src/bin/kaast-viewer.rs"

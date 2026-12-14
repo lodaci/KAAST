@@ -45,7 +45,7 @@ jobs:
       - run: cargo build -p kaast-desktop
 
   media:
-    name: Modalità file (ubuntu-latest)
+    name: Modalità file e player (ubuntu-latest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,9 +53,9 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Librerie e CLI di FFmpeg
+      - name: Librerie e CLI di FFmpeg, ALSA per l'audio del player
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libavfilter-dev libavdevice-dev clang
-      - run: cargo clippy -p kaast-media --all-targets -- -D warnings
-      - run: cargo test -p kaast-media
+          sudo apt-get install -y ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libavfilter-dev libavdevice-dev clang libasound2-dev
+      - run: cargo clippy -p kaast-media -p kaast-player --all-targets -- -D warnings
+      - run: cargo test -p kaast-media -p kaast-player

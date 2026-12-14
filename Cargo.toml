@@ -7,9 +7,10 @@ members = [
     "crates/kaast-signal",
     "crates/kaast-media",
     "crates/kaast-net",
+    "crates/kaast-player",
     "apps/kaast-desktop/src-tauri",
 ]
-# kaast-media richiede le librerie di sviluppo di FFmpeg; l'app desktop richiede le librerie di sistema di Tauri (webkit2gtk su Linux):
+# kaast-media e kaast-player richiedono le librerie di sviluppo di FFmpeg; l'app desktop richiede le librerie di sistema di Tauri (webkit2gtk su Linux):
 # `cargo build` e `cargo test` alla radice compilano solo i crate senza dipendenze di sistema.
 default-members = [
     "crates/kaast-core",

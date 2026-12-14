@@ -10,6 +10,7 @@
 mod annexb;
 mod audio;
 pub mod broadcast;
+pub mod play;
 mod probe;
 mod record;
 mod source;
