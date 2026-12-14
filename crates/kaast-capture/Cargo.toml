@@ -4,6 +4,7 @@ description = "Cattura di schermo e audio per KAAST (WGC/WASAPI su Windows, port
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 kaast-core.workspace = true

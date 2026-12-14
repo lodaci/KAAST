@@ -13,6 +13,9 @@ Il piano dettagliato (requisiti, architettura, scelte tecnologiche, banda, fasi 
 | Controllo remoto | non previsto |
 | Distribuzione | open source; eventuale opzione a pagamento solo se serve a garantire la qualità |
 | Budget server | fino a circa 10 € al mese |
+| Spettatori | massimo 5 per sessione |
+| Contenuti | soprattutto video locali; lo schermo nero dei servizi con DRM non è una priorità |
+| Licenza | GPL-3.0-or-later |
 
 ## Scelte tecniche principali
 

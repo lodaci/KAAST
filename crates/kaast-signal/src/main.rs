@@ -16,7 +16,7 @@ async fn main() -> std::io::Result<()> {
     let max_viewers = std::env::var("KAAST_MAX_VIEWERS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(8);
+        .unwrap_or(5);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, max_viewers, "server di segnalazione KAAST in ascolto");

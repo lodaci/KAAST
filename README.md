@@ -1,6 +1,6 @@
 # KAAST
 
-App open source per guardare video insieme a distanza (watch party). Chi ospita condivide schermo e audio del sistema; un piccolo gruppo di amici li vede e sente in sincrono, fluidi e alla qualità originale, fino a 4K nell'MVP e 8K in seguito.
+App open source per guardare video insieme a distanza (watch party). Chi ospita condivide schermo e audio del sistema; fino a 5 amici li vedono e sente in sincrono, fluidi e alla qualità originale, fino a 4K nell'MVP e 8K in seguito.
 
 > Stato: scheletro del progetto. La cattura e la codifica reali arrivano con il prototipo della Fase 0.
 
@@ -30,7 +30,7 @@ cargo run -p kaast-signal        # server di segnalazione su 0.0.0.0:8787
 cargo run -p kaast-desktop       # app desktop
 ```
 
-Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 8).
+Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 5).
 
 ### Protocollo di segnalazione
 
@@ -52,4 +52,4 @@ Il piano completo è in [docs/piano.md](docs/piano.md).
 
 ## Licenza
 
-Da decidere (GPL-3.0 oppure MIT/Apache-2.0).
+KAAST è distribuito con licenza [GPL-3.0-or-later](LICENSE): chiunque può usarlo, studiarlo e modificarlo, e le versioni modificate distribuite devono restare open source.

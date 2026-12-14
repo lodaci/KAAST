@@ -4,6 +4,7 @@ description = "Server di segnalazione di KAAST: crea le stanze e inoltra offerte
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 kaast-core.workspace = true
