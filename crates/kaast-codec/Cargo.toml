@@ -1,0 +1,11 @@
+[package]
+name = "kaast-codec"
+description = "Scelta e interfaccia dei codec video hardware per KAAST"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+kaast-core.workspace = true
+thiserror.workspace = true

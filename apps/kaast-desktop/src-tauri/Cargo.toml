@@ -1,0 +1,22 @@
+[package]
+name = "kaast-desktop"
+description = "App desktop di KAAST (Tauri 2)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "kaast_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+kaast-core.workspace = true
+kaast-codec.workspace = true
+kaast-capture.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }

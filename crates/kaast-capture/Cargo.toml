@@ -1,0 +1,11 @@
+[package]
+name = "kaast-capture"
+description = "Cattura di schermo e audio per KAAST (WGC/WASAPI su Windows, portale + PipeWire su Linux)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+kaast-core.workspace = true
+thiserror.workspace = true

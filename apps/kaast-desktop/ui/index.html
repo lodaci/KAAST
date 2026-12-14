@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KAAST</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <h1>KAAST</h1>
+    <p class="sub">Guarda video insieme, alla qualità originale.</p>
+
+    <section class="cards">
+      <article>
+        <h2>Ospita</h2>
+        <p>Condividi schermo e audio con il tuo gruppo.</p>
+        <label><input type="checkbox" id="fedele" /> Modalità Fedele (testo e desktop)</label>
+        <button id="host">Crea una stanza</button>
+        <p id="host-result" class="result"></p>
+      </article>
+      <article>
+        <h2>Partecipa</h2>
+        <p>Inserisci il codice che ti hanno inviato.</p>
+        <input id="code" placeholder="ABCD-EFGH" maxlength="9" autocomplete="off" />
+        <button id="join" disabled>Entra</button>
+        <p class="result">La connessione arriva con la Fase 1.</p>
+      </article>
+    </section>
+
+    <footer id="info"></footer>
+  </main>
+  <script src="main.js"></script>
+</body>
+</html>

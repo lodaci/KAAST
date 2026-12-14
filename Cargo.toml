@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/kaast-core",
+    "crates/kaast-capture",
+    "crates/kaast-codec",
+    "crates/kaast-signal",
+    "apps/kaast-desktop/src-tauri",
+]
+# L'app desktop richiede le librerie di sistema di Tauri (webkit2gtk su Linux):
+# `cargo build` e `cargo test` alla radice compilano solo i crate del core.
+default-members = [
+    "crates/kaast-core",
+    "crates/kaast-capture",
+    "crates/kaast-codec",
+    "crates/kaast-signal",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/lodaci/KAAST"
+
+[workspace.dependencies]
+kaast-core = { path = "crates/kaast-core" }
+kaast-capture = { path = "crates/kaast-capture" }
+kaast-codec = { path = "crates/kaast-codec" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rand = "0.9"
