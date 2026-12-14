@@ -2,6 +2,7 @@
 //! e inoltra i messaggi WebRTC. Non vede mai audio o video.
 
 pub mod hub;
+pub mod turn;
 pub use kaast_core::signal as protocol;
 
 use std::collections::HashMap;
@@ -28,6 +29,7 @@ struct Inner {
     hub: Mutex<Hub>,
     peers: Mutex<HashMap<PeerId, mpsc::UnboundedSender<ServerMsg>>>,
     next_id: AtomicU64,
+    turn: Option<turn::TurnConfig>,
 }
 
 impl AppState {
@@ -37,13 +39,27 @@ impl AppState {
                 hub: Mutex::new(Hub::new(max_viewers)),
                 peers: Mutex::new(HashMap::new()),
                 next_id: AtomicU64::new(1),
+                turn: None,
             }),
         }
     }
 
+    /// Offre a host e spettatori il relay TURN descritto da `turn`.
+    pub fn with_turn(max_viewers: usize, turn: turn::TurnConfig) -> Self {
+        let mut state = Self::new(max_viewers);
+        Arc::get_mut(&mut state.inner).expect("appena creato").turn = Some(turn);
+        state
+    }
+
     async fn deliver(&self, outbox: Outbox) {
         let peers = self.inner.peers.lock().await;
-        for (to, msg) in outbox {
+        for (to, mut msg) in outbox {
+            // Credenziali TURN nuove per ogni ingresso in una stanza.
+            if let (ServerMsg::Hosted { turn, .. } | ServerMsg::Joined { turn, .. }, Some(cfg)) =
+                (&mut msg, &self.inner.turn)
+            {
+                *turn = Some(cfg.credentials(std::time::SystemTime::now()));
+            }
             if let Some(tx) = peers.get(&to) {
                 let _ = tx.send(msg);
             }

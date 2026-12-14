@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 const BINDING_REQUEST: u16 = 0x0001;
 const BINDING_SUCCESS: u16 = 0x0101;
-const MAGIC_COOKIE: u32 = 0x2112_A442;
+pub(crate) const MAGIC_COOKIE: u32 = 0x2112_A442;
 const ATTR_MAPPED_ADDRESS: u16 = 0x0001;
 const ATTR_XOR_MAPPED_ADDRESS: u16 = 0x0020;
 
@@ -71,7 +71,7 @@ fn parse_response(msg: &[u8], transaction: &[u8; 12]) -> Option<SocketAddr> {
     fallback
 }
 
-fn decode_address(v: &[u8], xor: Option<&[u8; 12]>) -> Option<SocketAddr> {
+pub(crate) fn decode_address(v: &[u8], xor: Option<&[u8; 12]>) -> Option<SocketAddr> {
     if v.len() < 8 {
         return None;
     }
@@ -155,7 +155,7 @@ pub fn public_address(
 }
 
 /// Identificativo di transazione: non serve che sia crittografico, solo diverso ogni volta.
-fn rand_bytes() -> [u8; 12] {
+pub(crate) fn rand_bytes() -> [u8; 12] {
     use std::hash::{BuildHasher, Hasher};
     let mut out = [0u8; 12];
     for chunk in out.chunks_mut(8) {

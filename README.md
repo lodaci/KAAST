@@ -68,7 +68,7 @@ Su Windows il firewall chiede di consentire il traffico alla prima esecuzione.
 
 ### Guardare insieme via Internet
 
-Serve un server delle stanze raggiungibile da Internet: la guida è in [deploy/README.md](deploy/README.md) (Docker, HTTPS automatico). Host e spettatori lo indicano con `--server wss://NOME_DEL_SERVER/ws`. Ogni computer scopre il proprio indirizzo pubblico con STUN, che basta con la maggior parte dei router di casa; `--lan` lo disattiva e resta in rete locale.
+Serve un server delle stanze raggiungibile da Internet: la guida è in [deploy/README.md](deploy/README.md) (Docker, HTTPS automatico), e per un computer di casa sempre acceso in [deploy/casa/README.md](deploy/casa/README.md). Host e spettatori lo indicano con `--server wss://NOME_DEL_SERVER/ws`. Ogni computer scopre il proprio indirizzo pubblico con STUN, che basta con la maggior parte dei router di casa. Quando il collegamento diretto non riesce (alcuni operatori mobili, reti aziendali), audio e video passano dal relay TURN del server, se è stato attivato. `--lan` resta in rete locale, `--relay` usa solo il relay.
 
 Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 5).
 

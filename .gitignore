@@ -6,3 +6,5 @@ apps/kaast-desktop/src-tauri/gen/
 # File di prova salvati dagli strumenti
 /ricevuto.mkv
 /verifica.mkv
+/deploy/.env
+/deploy/.ip-pubblico

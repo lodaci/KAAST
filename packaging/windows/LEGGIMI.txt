@@ -27,7 +27,9 @@ Prova via Internet (amici a casa loro): serve un server delle stanze online
 
   --server wss://NOME_DEL_SERVER/ws
 
-Ogni computer trova da solo il proprio indirizzo pubblico (STUN).
+Ogni computer trova da solo il proprio indirizzo pubblico (STUN). Se il
+collegamento diretto non riesce e il server ha il relay TURN, il video passa
+da lì senza fare niente. Con --relay si usa solo il relay (per provarlo).
 
 Alla prima esecuzione Windows chiede di consentire l'accesso alla rete:
 consentilo per le reti private.

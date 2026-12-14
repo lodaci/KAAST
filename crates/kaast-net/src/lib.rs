@@ -11,12 +11,14 @@
 mod peer;
 pub mod signaling;
 pub mod stun;
+pub mod turn;
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::Arc;
 
 pub use peer::{ReceiverPeer, SenderOffer, SenderPeer};
 pub use signaling::{join_room, HostRoom, JoinedRoom, RoomEvent, SignalClient, Viewers};
+pub use turn::TurnCredentials;
 
 /// Codec video negoziabili per l'invio diretto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -104,6 +106,12 @@ pub struct PeerConfig {
     pub audio: bool,
     /// Server STUN per scoprire l'indirizzo pubblico (`host:porta`). Vuoto: solo rete locale.
     pub stun_servers: Vec<String>,
+    /// Collegamento via Internet: accetta il relay TURN offerto dal server delle stanze.
+    pub internet: bool,
+    /// Relay TURN da usare quando il collegamento diretto non riesce.
+    pub turn: Option<TurnCredentials>,
+    /// Solo attraverso il relay (per provarlo, o per non rivelare il proprio indirizzo).
+    pub relay_only: bool,
 }
 
 impl PeerConfig {
@@ -113,14 +121,27 @@ impl PeerConfig {
             video,
             audio: true,
             stun_servers: Vec::new(),
+            internet: false,
+            turn: None,
+            relay_only: false,
         }
     }
 
-    /// Aggiunge i server STUN configurati (`KAAST_STUN` o quelli predefiniti), per
-    /// collegarsi anche attraverso Internet.
+    /// Aggiunge i server STUN configurati (`KAAST_STUN` o quelli predefiniti) e il relay
+    /// TURN (`KAAST_TURN`, altrimenti quello del server delle stanze), per collegarsi
+    /// anche attraverso Internet.
     pub fn with_internet(mut self) -> Self {
         self.stun_servers = stun::configured_servers();
+        self.internet = true;
+        self.turn = turn::configured_server();
         self
+    }
+
+    /// Usa il relay offerto dal server delle stanze, se non ne è già configurato uno.
+    pub(crate) fn offer_turn(&mut self, turn: Option<TurnCredentials>) {
+        if self.internet && self.turn.is_none() {
+            self.turn = turn;
+        }
     }
 
     /// Configurazione dello spettatore: accetta qualunque codec video offerto dall'host.
