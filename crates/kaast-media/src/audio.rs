@@ -128,18 +128,36 @@ impl OpusTranscoder {
             if frame.channel_layout().channels() == 0 {
                 frame.set_channel_layout(ChannelLayout::default(i32::from(frame.channels())));
             }
-            let pts_us = frame
-                .timestamp()
-                .or(frame.pts())
-                .map(|ts| to_micros(ts, self.in_tb) - self.start_offset_us);
-            let samples = self.resample(&frame)?;
+            // Il frame può arrivare accorciato all'inizio: il decoder scarta i campioni del
+            // ritardo dell'encoder (ad esempio AC-3) e non sempre aggiorna il pts. La fine
+            // del frame (pts + durata) resta giusta in ogni caso: l'inizio si ricava da lì.
+            let start = frame.pts().or(frame.timestamp());
+            // SAFETY: lettura di un campo del frame appena decodificato.
+            let duration = unsafe { (*frame.as_ptr()).duration };
+            let pts_us = start.map(|ts| {
+                let begin = to_micros(ts, self.in_tb);
+                let rate = i64::from(frame.rate().max(1));
+                let present_us = frame.samples() as i64 * 1_000_000 / rate;
+                let first = if duration > 0 {
+                    to_micros(ts + duration, self.in_tb) - present_us
+                } else {
+                    begin
+                };
+                first - self.start_offset_us
+            });
+            let (samples, held) = self.resample(&frame)?;
+            // Il primo campione uscito dal resampler è più vecchio di questo frame di
+            // quanti campioni il resampler tratteneva già: il PTS va spostato indietro.
+            let pts_us = pts_us.map(|p| p - held * 1_000_000 / RATE);
             self.enqueue(pts_us, &samples);
             out.extend(self.encode_ready()?);
         }
         Ok(out)
     }
 
-    fn resample(&mut self, frame: &ff::frame::Audio) -> Result<Vec<f32>, MediaError> {
+    /// Restituisce i campioni a 48 kHz e quanti campioni (a 48 kHz) il resampler
+    /// tratteneva prima di questo frame.
+    fn resample(&mut self, frame: &ff::frame::Audio) -> Result<(Vec<f32>, i64), MediaError> {
         if self.resampler.is_none() {
             self.resampler = Some(resampling::Context::get(
                 frame.format(),
@@ -151,6 +169,7 @@ impl OpusTranscoder {
             )?);
         }
         let resampler = self.resampler.as_mut().expect("appena creato");
+        let held = resampler.delay().map_or(0, |d| d.output);
         // Spazio sufficiente per tutti i campioni dopo il cambio di frequenza:
         // con un frame troppo piccolo il resampler trattiene campioni e l'audio scivola.
         let capacity = frame.samples() * RATE as usize / frame.rate().max(1) as usize + 256;
@@ -162,12 +181,13 @@ impl OpusTranscoder {
         resampler.run(frame, &mut out)?;
         let n = out.samples() * CHANNELS;
         let bytes = &out.data(0)[..n * 4];
-        Ok(bytes
+        let samples = bytes
             .as_chunks::<4>()
             .0
             .iter()
             .map(|b| f32::from_ne_bytes(*b))
-            .collect())
+            .collect();
+        Ok((samples, held))
     }
 
     /// Mette i campioni in coda, riempiendo i buchi o togliendo le sovrapposizioni.
@@ -180,6 +200,14 @@ impl OpusTranscoder {
                 Some(pos) => {
                     let end = pos + (self.fifo.len() / CHANNELS) as i64;
                     let drift = expected - end;
+                    if std::env::var_os("KAAST_DEBUG_AUDIO").is_some()
+                        && self.stats.opus_packets < 8
+                    {
+                        eprintln!(
+                            "audio: pts {pts_us} µs, {} campioni, atteso {expected}, coda fino a {end}, scarto {drift}",
+                            samples.len() / CHANNELS
+                        );
+                    }
                     if drift > GAP_THRESHOLD {
                         self.fifo
                             .extend(std::iter::repeat_n(0.0, drift as usize * CHANNELS));

@@ -72,6 +72,8 @@ fn video_is_passed_through_bit_exact() {
 
 #[test]
 fn ac3_51_becomes_opus_in_sync() {
+    // Stampa i primi blocchi audio: visibili solo se il test fallisce.
+    std::env::set_var("KAAST_DEBUG_AUDIO", "1");
     let (src, packets) = run_all(&fixtures().join("hevc10_ac3.mkv"));
     let stats = src.audio_stats().unwrap();
     assert!(
