@@ -11,6 +11,7 @@ use str0m::net::{Protocol, Receive};
 use str0m::rtp::{Extension, ExtensionSerializer, ExtensionValues};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 
+use crate::pacing::Pacer;
 use crate::turn::{Incoming, TurnClient};
 use crate::{
     init_crypto, NetError, OutgoingFrame, PeerConfig, PeerEvent, ReceivedFrame, Track, VideoFormat,
@@ -388,6 +389,8 @@ fn run(
     socket.set_nonblocking(true)?;
     // Dopo la chiusura si continua per poco a spedire quello che str0m ha ancora in coda.
     let mut closing: Option<Instant> = None;
+    // Pacchetti di str0m, distribuiti nel tempo invece che a raffica.
+    let mut pacer = Pacer::new(Instant::now());
     loop {
         // Svuota l'output di str0m fino al prossimo timeout.
         let rtc_timeout = loop {
@@ -396,15 +399,15 @@ fn run(
                 Output::Transmit(t) => match turn.as_mut() {
                     // Dal candidato relay: il pacchetto va incapsulato e spedito al server.
                     Some(tc) if t.source == tc.relayed() => {
-                        let wrapped =
-                            tc.wrap(Instant::now(), t.destination, &t.contents, &mut turn_out);
+                        let now = Instant::now();
+                        let wrapped = tc.wrap(now, t.destination, &t.contents, &mut turn_out);
                         let server = tc.server();
                         for m in turn_out.drain(..) {
                             send(&m, server);
                         }
-                        send(&wrapped, server);
+                        pacer.push(now, wrapped, server);
                     }
-                    _ => send(&t.contents, t.destination),
+                    _ => pacer.push(Instant::now(), t.contents.to_vec(), t.destination),
                 },
                 Output::Event(e) => {
                     if !handle_event(e, &mut state, &events) {
@@ -414,8 +417,12 @@ fn run(
             }
         };
 
-        // Rinnovi e ritrasmissioni del relay.
         let mut timeout = rtc_timeout;
+        if let Some(next) = pacer.drain(Instant::now(), |data, to| send(data, to)) {
+            timeout = timeout.min(next);
+        }
+
+        // Rinnovi e ritrasmissioni del relay.
         if let Some(tc) = turn.as_mut() {
             let now = Instant::now();
             if tc.next_timeout() <= now {

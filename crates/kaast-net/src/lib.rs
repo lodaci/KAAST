@@ -8,6 +8,7 @@
 //! - L'audio è Opus a 48 kHz.
 //! - Uno spettatore che entra a film iniziato riceve il video dal keyframe successivo.
 
+mod pacing;
 mod peer;
 pub mod signaling;
 pub mod stun;
