@@ -108,11 +108,26 @@ fn check_recording(name: &str, received: &[ReceivedFrame], sent_video: usize) {
         .args(["-f", "null", "-"])
         .output()
         .unwrap();
-    assert!(
-        decode.status.success() && decode.stderr.is_empty(),
-        "il file salvato non si decodifica: {}",
-        String::from_utf8_lossy(&decode.stderr)
-    );
+    if !(decode.status.success() && decode.stderr.is_empty()) {
+        // Dettagli per capire quale pacchetto audio rifiuta il decoder.
+        let audio: Vec<_> = received
+            .iter()
+            .filter(|f| f.track == Track::Audio)
+            .collect();
+        let describe = |f: &&ReceivedFrame| {
+            let head: Vec<String> = f.data.iter().take(4).map(|b| format!("{b:02x}")).collect();
+            format!("pts {} len {} [{}]", f.pts_us, f.data.len(), head.join(" "))
+        };
+        let mut by_size = audio.clone();
+        by_size.sort_by_key(|f| f.data.len());
+        panic!(
+            "il file salvato non si decodifica: {}\nprimi: {:?}\nultimi: {:?}\npiù piccoli: {:?}",
+            String::from_utf8_lossy(&decode.stderr),
+            audio.iter().take(3).map(describe).collect::<Vec<_>>(),
+            audio.iter().rev().take(3).map(describe).collect::<Vec<_>>(),
+            by_size.iter().take(4).map(describe).collect::<Vec<_>>(),
+        );
+    }
 }
 
 fn check(name: &str) {
