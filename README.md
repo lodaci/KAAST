@@ -64,7 +64,11 @@ cargo run --release -p kaast-player --bin kaast-viewer -- ABCD-EFGH --server ws:
 Quando gli spettatori sono collegati, premi Invio sull'host (oppure usa `--wait N` per partire con N spettatori). Il video arriva così com'è (H.264, HEVC o AV1), l'audio in Opus.
 
 Lo spettatore apre una finestra: il video è decodificato in GPU quando possibile (il titolo della finestra dice dove) ed è sincronizzato sull'audio. F o doppio clic per lo schermo intero, Esc per uscirne, Q per chiudere. `--out ricevuto.mkv` salva anche quello che arriva; `--no-window` riceve e salva soltanto. `KAAST_HWDEC=0` forza la decodifica software.
-Per ora funziona solo in rete locale (niente STUN/TURN). Su Windows il firewall chiede di consentire il traffico alla prima esecuzione.
+Su Windows il firewall chiede di consentire il traffico alla prima esecuzione.
+
+### Guardare insieme via Internet
+
+Serve un server delle stanze raggiungibile da Internet: la guida è in [deploy/README.md](deploy/README.md) (Docker, HTTPS automatico). Host e spettatori lo indicano con `--server wss://NOME_DEL_SERVER/ws`. Ogni computer scopre il proprio indirizzo pubblico con STUN, che basta con la maggior parte dei router di casa; `--lan` lo disattiva e resta in rete locale.
 
 Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 5).
 

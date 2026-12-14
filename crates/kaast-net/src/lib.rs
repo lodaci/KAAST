@@ -10,6 +10,7 @@
 
 mod peer;
 pub mod signaling;
+pub mod stun;
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::Arc;
@@ -101,6 +102,8 @@ pub struct PeerConfig {
     /// Codec video da negoziare. `None` per una sessione solo audio.
     pub video: Option<VideoFormat>,
     pub audio: bool,
+    /// Server STUN per scoprire l'indirizzo pubblico (`host:porta`). Vuoto: solo rete locale.
+    pub stun_servers: Vec<String>,
 }
 
 impl PeerConfig {
@@ -109,7 +112,15 @@ impl PeerConfig {
             bind_ip,
             video,
             audio: true,
+            stun_servers: Vec::new(),
         }
+    }
+
+    /// Aggiunge i server STUN configurati (`KAAST_STUN` o quelli predefiniti), per
+    /// collegarsi anche attraverso Internet.
+    pub fn with_internet(mut self) -> Self {
+        self.stun_servers = stun::configured_servers();
+        self
     }
 
     /// Configurazione dello spettatore: accetta qualunque codec video offerto dall'host.

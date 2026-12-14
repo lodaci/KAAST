@@ -1,7 +1,7 @@
 //! Strumento della Fase 0: trasmette un file locale agli spettatori di una stanza.
 //!
 //! ```text
-//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--bind IP]
+//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--lan] [--bind IP]
 //! ```
 //!
 //! Apre una stanza sul server di segnalazione e stampa il codice da dare agli amici.
@@ -20,7 +20,7 @@ use kaast_media::FileSource;
 use kaast_net::{local_ip, HostRoom, PeerConfig, RoomEvent, Viewers};
 
 const USAGE: &str =
-    "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--bind IP]";
+    "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--lan] [--bind IP]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 struct Args {
@@ -29,6 +29,7 @@ struct Args {
     audio_track: Option<usize>,
     wait: Option<usize>,
     bind: IpAddr,
+    lan: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -40,6 +41,7 @@ fn parse_args() -> Result<Args, String> {
         audio_track: None,
         wait: None,
         bind: local_ip(),
+        lan: false,
     };
     while let Some(flag) = it.next() {
         let mut value = || {
@@ -52,6 +54,7 @@ fn parse_args() -> Result<Args, String> {
                 args.audio_track = Some(value()?.parse().map_err(|_| "--audio-track non valido")?)
             }
             "--wait" => args.wait = Some(value()?.parse().map_err(|_| "--wait non valido")?),
+            "--lan" => args.lan = true,
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
         }
@@ -73,11 +76,11 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         );
     };
 
-    let room = HostRoom::open(
-        &args.server,
-        PeerConfig::new(args.bind, Some(format)),
-        info.clone(),
-    )?;
+    let mut cfg = PeerConfig::new(args.bind, Some(format));
+    if !args.lan {
+        cfg = cfg.with_internet();
+    }
+    let room = HostRoom::open(&args.server, cfg, info.clone())?;
     println!(
         "Stanza aperta per «{title}» ({format:?} {}x{}).",
         info.width, info.height

@@ -1,0 +1,5 @@
+# HTTPS automatico (Let's Encrypt) davanti al server delle stanze.
+# KAAST_DOMAIN: il nome del server, ad esempio 203-0-113-7.sslip.io.
+{$KAAST_DOMAIN} {
+	reverse_proxy signal:8787
+}

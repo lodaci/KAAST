@@ -105,3 +105,16 @@ jobs:
           name: kaast-windows
           path: kaast-windows
           retention-days: 30
+
+  docker:
+    name: Immagine del server delle stanze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/signal.Dockerfile -t kaast-signal .
+      - name: Il server risponde
+        run: |
+          docker run -d --rm --name kaast-signal -p 8787:8787 kaast-signal
+          sleep 2
+          curl -fsS http://127.0.0.1:8787/health
+          docker stop kaast-signal

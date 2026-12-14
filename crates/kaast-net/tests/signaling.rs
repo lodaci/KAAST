@@ -56,7 +56,7 @@ fn viewer_joins_with_code_and_receives_audio() {
         std::thread::spawn(move || room.serve(&viewers, |e| events.lock().unwrap().push(e)));
     }
 
-    let joined = join_room(&url, &code, LOCALHOST).unwrap();
+    let joined = join_room(&url, &code, PeerConfig::receiver(LOCALHOST)).unwrap();
     let viewer = &joined.peer;
     assert_eq!(joined.info, info());
     assert!(matches!(
@@ -101,5 +101,20 @@ fn wrong_code_is_refused() {
     let url = start_server();
     let _room = HostRoom::open(&url, PeerConfig::new(LOCALHOST, None), info()).unwrap();
     let code: SessionCode = "ZZZZ-ZZZZ".parse().unwrap();
-    assert!(join_room(&url, &code, LOCALHOST).is_err());
+    assert!(join_room(&url, &code, PeerConfig::receiver(LOCALHOST)).is_err());
+}
+
+#[test]
+fn wss_urls_use_tls() {
+    // Un server che accetta e chiude: la connessione wss deve fallire con un errore,
+    // non andare in panico per la configurazione TLS mancante.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((s, _)) = listener.accept() {
+            drop(s);
+        }
+    });
+    let result = kaast_net::SignalClient::connect(&format!("wss://{addr}/ws"));
+    assert!(result.is_err());
 }

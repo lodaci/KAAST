@@ -22,6 +22,13 @@ e aggiungi a host e spettatore
 
   --server ws://IP_DEL_COMPUTER_CON_IL_SERVER:8787/ws
 
+Prova via Internet (amici a casa loro): serve un server delle stanze online
+(guida: deploy/README.md nel repository). Host e spettatori aggiungono
+
+  --server wss://NOME_DEL_SERVER/ws
+
+Ogni computer trova da solo il proprio indirizzo pubblico (STUN).
+
 Alla prima esecuzione Windows chiede di consentire l'accesso alla rete:
 consentilo per le reti private.
 
