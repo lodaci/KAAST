@@ -72,8 +72,10 @@ fn fixtures() -> &'static PathBuf {
             ],
         );
         // Un secondo di audio mancante (da 2 a 3 s), con i timestamp originali.
+        // Il buco si crea togliendo pacchetti in remux: non dipende da come la CLI
+        // di ffmpeg ritempora l'audio filtrato.
         ffmpeg(
-            &dir.join("audio_gap.mkv"),
+            &dir.join("continuous.mkv"),
             &[
                 "-f",
                 "lavfi",
@@ -91,11 +93,15 @@ fn fixtures() -> &'static PathBuf {
                 "1:a",
                 "-c:v",
                 "libx264",
-                "-af",
-                "aselect='not(between(t,2,3))'",
                 "-c:a",
                 "flac",
             ],
+        );
+        remux_without_audio_between(
+            &dir.join("continuous.mkv"),
+            &dir.join("audio_gap.mkv"),
+            2.0,
+            3.0,
         );
         dir
     })
@@ -116,6 +122,40 @@ fn ffmpeg(out: &Path, args: &[&str]) {
         "ffmpeg non è riuscito a creare {}",
         out.display()
     );
+}
+
+fn remux_without_audio_between(input: &Path, output: &Path, from_s: f64, to_s: f64) {
+    if output.exists() {
+        return;
+    }
+    kaast_media::init().unwrap();
+    let mut ictx = ff::format::input(input).unwrap();
+    let mut octx = ff::format::output(output).unwrap();
+    let mut kinds = Vec::new();
+    for ist in ictx.streams() {
+        let mut ost = octx
+            .add_stream(ff::encoder::find(ff::codec::Id::None))
+            .unwrap();
+        ost.set_parameters(ist.parameters());
+        // SAFETY: tag del codec azzerato sul contesto di uscita appena creato, come `-c copy`.
+        unsafe { (*ost.parameters().as_mut_ptr()).codec_tag = 0 };
+        kinds.push((ist.parameters().medium(), ist.time_base()));
+    }
+    octx.write_header().unwrap();
+    for (stream, mut packet) in ictx.packets() {
+        let (medium, itb) = kinds[stream.index()];
+        if medium == ff::media::Type::Audio {
+            let t = packet.pts().unwrap_or(0) as f64 * f64::from(itb);
+            if (from_s..to_s).contains(&t) {
+                continue;
+            }
+        }
+        let otb = octx.stream(stream.index()).unwrap().time_base();
+        packet.rescale_ts(itb, otb);
+        packet.set_position(-1);
+        packet.write_interleaved(&mut octx).unwrap();
+    }
+    octx.write_trailer().unwrap();
 }
 
 fn run_all(path: &Path) -> (FileSource, Vec<MediaPacket>) {
@@ -226,14 +266,43 @@ fn late_audio_keeps_its_offset() {
     assert!(expected > 400_000);
 }
 
+/// Il buco più lungo tra la fine di un pacchetto audio e l'inizio del successivo, in µs.
+fn largest_audio_gap_us(path: &Path) -> i64 {
+    let mut ictx = ff::format::input(path).unwrap();
+    let ai = ictx.streams().best(ff::media::Type::Audio).unwrap().index();
+    let tb = ictx.stream(ai).unwrap().time_base();
+    let us = |t: i64| t * 1_000_000 * i64::from(tb.numerator()) / i64::from(tb.denominator());
+    let mut prev_end: Option<i64> = None;
+    let mut largest = 0;
+    for (s, p) in ictx.packets() {
+        if s.index() != ai {
+            continue;
+        }
+        let start = us(p.pts().unwrap());
+        if let Some(end) = prev_end {
+            largest = largest.max(start - end);
+        }
+        prev_end = Some(start + us(p.duration()));
+    }
+    largest
+}
+
 #[test]
 fn audio_gap_is_filled_with_silence() {
-    let (src, _) = run_all(&fixtures().join("audio_gap.mkv"));
+    let path = fixtures().join("audio_gap.mkv");
+    let gap = largest_audio_gap_us(&path);
+    // Il buco reale dipende dalla dimensione dei pacchetti FLAC: circa 1 s.
+    assert!(
+        (900_000..=1_200_000).contains(&gap),
+        "buco nel file di {gap} µs"
+    );
+    let (src, _) = run_all(&path);
     let stats = src.audio_stats().unwrap();
     assert_eq!(stats.gaps_filled, 1);
+    let diff = (stats.silence_inserted_us - gap).abs();
     assert!(
-        (960_000..=1_040_000).contains(&stats.silence_inserted_us),
-        "{} µs di silenzio",
+        diff <= 5_000,
+        "{} µs di silenzio per un buco di {gap} µs",
         stats.silence_inserted_us
     );
 }
