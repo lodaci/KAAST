@@ -132,14 +132,19 @@ impl OpusTranscoder {
                 .timestamp()
                 .or(frame.pts())
                 .map(|ts| to_micros(ts, self.in_tb) - self.start_offset_us);
-            let samples = self.resample(&frame)?;
+            let (samples, held) = self.resample(&frame)?;
+            // Il primo campione uscito dal resampler è più vecchio di questo frame di
+            // quanti campioni il resampler tratteneva già: il PTS va spostato indietro.
+            let pts_us = pts_us.map(|p| p - held * 1_000_000 / RATE);
             self.enqueue(pts_us, &samples);
             out.extend(self.encode_ready()?);
         }
         Ok(out)
     }
 
-    fn resample(&mut self, frame: &ff::frame::Audio) -> Result<Vec<f32>, MediaError> {
+    /// Restituisce i campioni a 48 kHz e quanti campioni (a 48 kHz) il resampler
+    /// tratteneva prima di questo frame.
+    fn resample(&mut self, frame: &ff::frame::Audio) -> Result<(Vec<f32>, i64), MediaError> {
         if self.resampler.is_none() {
             self.resampler = Some(resampling::Context::get(
                 frame.format(),
@@ -151,6 +156,7 @@ impl OpusTranscoder {
             )?);
         }
         let resampler = self.resampler.as_mut().expect("appena creato");
+        let held = resampler.delay().map_or(0, |d| d.output);
         // Spazio sufficiente per tutti i campioni dopo il cambio di frequenza:
         // con un frame troppo piccolo il resampler trattiene campioni e l'audio scivola.
         let capacity = frame.samples() * RATE as usize / frame.rate().max(1) as usize + 256;
@@ -162,12 +168,13 @@ impl OpusTranscoder {
         resampler.run(frame, &mut out)?;
         let n = out.samples() * CHANNELS;
         let bytes = &out.data(0)[..n * 4];
-        Ok(bytes
+        let samples = bytes
             .as_chunks::<4>()
             .0
             .iter()
             .map(|b| f32::from_ne_bytes(*b))
-            .collect())
+            .collect();
+        Ok((samples, held))
     }
 
     /// Mette i campioni in coda, riempiendo i buchi o togliendo le sovrapposizioni.
