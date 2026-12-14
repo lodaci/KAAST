@@ -1,0 +1,17 @@
+[package]
+name = "kaast-media"
+description = "Modalità file di KAAST: legge un video locale, passa il video senza ricodifica e converte l'audio in Opus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+kaast-core.workspace = true
+kaast-codec.workspace = true
+thiserror.workspace = true
+ffmpeg-next = "9.1"
+
+[[bin]]
+name = "kaast-file"
+path = "src/bin/kaast-file.rs"
