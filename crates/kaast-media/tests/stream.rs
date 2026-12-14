@@ -124,6 +124,38 @@ fn check_recording(name: &str, received: &[ReceivedFrame], sent_video: usize) {
             .filter(|f| f.data.is_empty() || f.data[0] & 3 != 0 || f.data.len() > 1276)
             .copied()
             .collect();
+        // Pacchetti audio come li vede il demuxer: quelli con dimensioni mai ricevute.
+        let listing = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "a",
+                "-show_entries",
+                "packet=pts,size,flags",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+        let sizes: std::collections::HashSet<usize> = audio.iter().map(|f| f.data.len()).collect();
+        let foreign: Vec<&str> = listing
+            .lines()
+            .filter(|l| {
+                l.split(',')
+                    .nth(1)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .is_none_or(|n| !sizes.contains(&n))
+            })
+            .take(6)
+            .collect();
+        eprintln!(
+            "ffprobe: {} pacchetti audio nel file, {} ricevuti; estranei: {foreign:?}",
+            listing.lines().count(),
+            audio.len()
+        );
         let mut by_size = audio.clone();
         by_size.sort_by_key(|f| std::cmp::Reverse(f.data.len()));
         panic!(
