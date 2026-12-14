@@ -9,9 +9,18 @@ license.workspace = true
 [dependencies]
 kaast-core.workspace = true
 kaast-codec.workspace = true
+kaast-net.workspace = true
 thiserror.workspace = true
 ffmpeg-next = "9.1"
 
 [[bin]]
 name = "kaast-file"
 path = "src/bin/kaast-file.rs"
+
+[[bin]]
+name = "kaast-host"
+path = "src/bin/kaast-host.rs"
+
+[[bin]]
+name = "kaast-viewer"
+path = "src/bin/kaast-viewer.rs"

@@ -2,7 +2,7 @@
 //! e inoltra i messaggi WebRTC. Non vede mai audio o video.
 
 pub mod hub;
-pub mod protocol;
+pub use kaast_core::signal as protocol;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,6 +56,11 @@ pub fn router(state: AppState) -> Router {
         .route("/ws", get(ws_handler))
         .route("/health", get(|| async { "ok" }))
         .with_state(state)
+}
+
+/// Serve le richieste su `listener` finché il processo resta attivo.
+pub async fn run(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
+    axum::serve(listener, router(state)).await
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {

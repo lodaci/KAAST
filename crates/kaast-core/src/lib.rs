@@ -1,6 +1,7 @@
 //! Tipi condivisi da tutti i componenti di KAAST.
 
 pub mod session;
+pub mod signal;
 pub mod stream;
 
 pub use session::{SessionCode, SessionCodeError};

@@ -11,6 +11,8 @@ pub struct Pacer {
     paused_at_pts: Option<i64>,
     /// Anticipo con cui inviare i pacchetti (buffer degli spettatori).
     lead: Duration,
+    /// Velocità di riproduzione (1.0 = tempo reale; i test usano valori più alti).
+    speed: f64,
 }
 
 impl Pacer {
@@ -20,7 +22,14 @@ impl Pacer {
             origin_pts_us: start_pts_us,
             paused_at_pts: None,
             lead,
+            speed: 1.0,
         }
+    }
+
+    /// Cambia la velocità (ad esempio 4.0 per i test).
+    pub fn with_speed(mut self, speed: f64) -> Self {
+        self.speed = speed.max(0.01);
+        self
     }
 
     /// Posizione di riproduzione attuale, in µs.
@@ -41,7 +50,9 @@ impl Pacer {
         }
         let send_at_us = pts_us - self.lead.as_micros() as i64;
         let ahead = send_at_us - self.position_us(now);
-        Some(Duration::from_micros(ahead.max(0) as u64))
+        Some(Duration::from_micros(
+            (ahead.max(0) as f64 / self.speed) as u64,
+        ))
     }
 
     pub fn pause(&mut self, now: Instant) {

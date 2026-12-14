@@ -1,0 +1,497 @@
+use std::io::ErrorKind;
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
+use str0m::format::Codec;
+use str0m::media::{Direction, MediaKind, MediaTime, Mid};
+use str0m::net::{Protocol, Receive};
+use str0m::rtp::{Extension, ExtensionSerializer, ExtensionValues};
+use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
+
+use crate::{
+    init_crypto, NetError, OutgoingFrame, PeerConfig, PeerEvent, ReceivedFrame, Track, VideoFormat,
+};
+
+/// I timestamp RTP non possono essere negativi: tutto viene spostato di 10 s.
+const RTP_OFFSET_US: i64 = 10_000_000;
+/// Attesa massima sul socket prima di controllare se ci sono frame da inviare.
+const POLL_SLICE: Duration = Duration::from_millis(2);
+/// Pacchetti video trattenuti per i reinvii: un keyframe 4K occupa centinaia di pacchetti.
+const VIDEO_SEND_BUFFER: usize = 8_000;
+
+/// Il tempo di presentazione viaggia in un'estensione dell'header RTP.
+///
+/// Il timestamp RTP deve crescere nell'ordine di invio (ordine di decodifica), altrimenti
+/// str0m riordina i frame per timestamp e i B-frame arriverebbero nell'ordine sbagliato
+/// per il decoder. Per questo il timestamp RTP è solo crescente e il PTS vero sta qui.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PresentationTime(i64);
+
+#[derive(Debug)]
+struct PresentationTimeSerializer;
+
+impl ExtensionSerializer for PresentationTimeSerializer {
+    fn write_to(&self, buf: &mut [u8], ev: &ExtensionValues) -> usize {
+        match ev.user_values.get::<PresentationTime>() {
+            Some(v) if buf.len() >= 8 => {
+                buf[..8].copy_from_slice(&v.0.to_be_bytes());
+                8
+            }
+            _ => 0,
+        }
+    }
+
+    fn parse_value(&self, buf: &[u8], ev: &mut ExtensionValues) -> bool {
+        let Some(bytes) = buf.get(..8) else {
+            return false;
+        };
+        ev.user_values.set(PresentationTime(i64::from_be_bytes(
+            bytes.try_into().expect("8 byte"),
+        )));
+        true
+    }
+
+    fn is_audio(&self) -> bool {
+        true
+    }
+
+    fn is_video(&self) -> bool {
+        true
+    }
+}
+
+const PTS_EXTENSION_ID: u8 = 12;
+const PTS_EXTENSION_URI: &str = "urn:kaast:presentation-time-us";
+
+/// Chi riceve accetta tutti i codec video: sceglie l'host, nell'offerta.
+fn build_rtc(cfg: &PeerConfig, receiving: bool) -> Rtc {
+    init_crypto();
+    let mut b = Rtc::builder()
+        .clear_codecs()
+        .set_send_buffer_video(VIDEO_SEND_BUFFER)
+        .set_extension(
+            PTS_EXTENSION_ID,
+            Extension::with_serializer(PTS_EXTENSION_URI, PresentationTimeSerializer),
+        );
+    if cfg.audio {
+        b = b.enable_opus(true, false);
+    }
+    if receiving {
+        return b
+            .enable_h264(true)
+            .enable_h265(true)
+            .enable_av1(true)
+            .build(Instant::now());
+    }
+    b = match cfg.video {
+        Some(VideoFormat::H264) => b.enable_h264(true),
+        Some(VideoFormat::H265) => b.enable_h265(true),
+        Some(VideoFormat::Av1) => b.enable_av1(true),
+        None => b,
+    };
+    b.build(Instant::now())
+}
+
+fn bind(cfg: &PeerConfig, rtc: &mut Rtc) -> Result<UdpSocket, NetError> {
+    let socket = UdpSocket::bind(SocketAddr::new(cfg.bind_ip, 0))?;
+    let addr = socket.local_addr()?;
+    let candidate = Candidate::host(addr, "udp").map_err(|e| NetError::Candidate(e.to_string()))?;
+    rtc.add_local_candidate(candidate);
+    Ok(socket)
+}
+
+/// Offerta dell'host per uno spettatore, in attesa della risposta.
+pub struct SenderOffer {
+    rtc: Rtc,
+    socket: UdpSocket,
+    pending: SdpPendingOffer,
+    video_mid: Option<Mid>,
+    audio_mid: Option<Mid>,
+    sdp: String,
+}
+
+impl SenderOffer {
+    pub fn new(cfg: &PeerConfig) -> Result<Self, NetError> {
+        let mut rtc = build_rtc(cfg, false);
+        let socket = bind(cfg, &mut rtc)?;
+        let mut change = rtc.sdp_api();
+        let video_mid = cfg
+            .video
+            .map(|_| change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None));
+        let audio_mid = cfg
+            .audio
+            .then(|| change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None));
+        let (offer, pending) = change.apply().expect("almeno una traccia nell'offerta");
+        Ok(Self {
+            rtc,
+            socket,
+            pending,
+            video_mid,
+            audio_mid,
+            sdp: offer.to_sdp_string(),
+        })
+    }
+
+    /// Testo SDP da inviare allo spettatore.
+    pub fn sdp(&self) -> &str {
+        &self.sdp
+    }
+
+    /// Applica la risposta e avvia la connessione in un thread dedicato.
+    pub fn accept(mut self, answer_sdp: &str) -> Result<SenderPeer, NetError> {
+        let answer = SdpAnswer::from_sdp_string(answer_sdp)?;
+        self.rtc.sdp_api().accept_answer(self.pending, answer)?;
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, evt_rx) = mpsc::channel();
+        let state = LoopState::sender(self.video_mid, self.audio_mid);
+        let thread = std::thread::Builder::new()
+            .name("kaast-sender".into())
+            .spawn(move || run(self.rtc, self.socket, cmd_rx, evt_tx, state))?;
+        Ok(SenderPeer {
+            commands: cmd_tx,
+            events: evt_rx,
+            thread: Some(thread),
+        })
+    }
+}
+
+/// Connessione dell'host verso uno spettatore.
+pub struct SenderPeer {
+    commands: Sender<Command>,
+    events: Receiver<PeerEvent>,
+    thread: Option<JoinHandle<Result<(), NetError>>>,
+}
+
+impl SenderPeer {
+    /// Mette in coda un frame. Prima della connessione i frame vengono scartati,
+    /// e il video riparte sempre da un keyframe.
+    pub fn send(&self, frame: OutgoingFrame) -> Result<(), NetError> {
+        self.commands
+            .send(Command::Send(frame))
+            .map_err(|_| NetError::Closed)
+    }
+
+    pub fn events(&self) -> &Receiver<PeerEvent> {
+        &self.events
+    }
+
+    pub fn close(mut self) -> Result<(), NetError> {
+        let _ = self.commands.send(Command::Close);
+        self.thread
+            .take()
+            .map(|t| t.join().unwrap_or(Err(NetError::Closed)))
+            .unwrap_or(Ok(()))
+    }
+}
+
+impl Drop for SenderPeer {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Close);
+    }
+}
+
+/// Connessione di uno spettatore verso l'host.
+pub struct ReceiverPeer {
+    commands: Sender<Command>,
+    events: Receiver<PeerEvent>,
+    thread: Option<JoinHandle<Result<(), NetError>>>,
+}
+
+impl ReceiverPeer {
+    /// Accetta l'offerta dell'host. Restituisce la connessione e la risposta SDP da rimandare.
+    pub fn accept(cfg: &PeerConfig, offer_sdp: &str) -> Result<(Self, String), NetError> {
+        let mut rtc = build_rtc(cfg, true);
+        let socket = bind(cfg, &mut rtc)?;
+        let offer = SdpOffer::from_sdp_string(offer_sdp)?;
+        let answer = rtc.sdp_api().accept_offer(offer)?;
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, evt_rx) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("kaast-receiver".into())
+            .spawn(move || run(rtc, socket, cmd_rx, evt_tx, LoopState::receiver()))?;
+        Ok((
+            Self {
+                commands: cmd_tx,
+                events: evt_rx,
+                thread: Some(thread),
+            },
+            answer.to_sdp_string(),
+        ))
+    }
+
+    pub fn events(&self) -> &Receiver<PeerEvent> {
+        &self.events
+    }
+
+    /// Chiede all'host un keyframe (dopo una perdita di pacchetti).
+    pub fn request_keyframe(&self) {
+        let _ = self.commands.send(Command::RequestKeyframe);
+    }
+
+    pub fn close(mut self) -> Result<(), NetError> {
+        let _ = self.commands.send(Command::Close);
+        self.thread
+            .take()
+            .map(|t| t.join().unwrap_or(Err(NetError::Closed)))
+            .unwrap_or(Ok(()))
+    }
+}
+
+impl Drop for ReceiverPeer {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Close);
+    }
+}
+
+enum Command {
+    Send(OutgoingFrame),
+    RequestKeyframe,
+    Close,
+}
+
+struct LoopState {
+    video_mid: Option<Mid>,
+    audio_mid: Option<Mid>,
+    connected: bool,
+    waiting_keyframe: bool,
+    start: Instant,
+    /// Ultimo timestamp RTP video inviato (90 kHz), per tenerlo crescente.
+    last_video_rtp: Option<u64>,
+    /// Frame video in ricomposizione: str0m può consegnare un'unità di accesso in più
+    /// parti con lo stesso timestamp (ad esempio i parametri HEVC separati dall'immagine).
+    pending_video: Option<(MediaTime, ReceivedFrame, Instant)>,
+}
+
+impl LoopState {
+    fn sender(video_mid: Option<Mid>, audio_mid: Option<Mid>) -> Self {
+        Self {
+            video_mid,
+            audio_mid,
+            connected: false,
+            waiting_keyframe: true,
+            start: Instant::now(),
+            last_video_rtp: None,
+            pending_video: None,
+        }
+    }
+
+    fn receiver() -> Self {
+        Self {
+            video_mid: None,
+            audio_mid: None,
+            connected: false,
+            waiting_keyframe: false,
+            start: Instant::now(),
+            last_video_rtp: None,
+            pending_video: None,
+        }
+    }
+}
+
+fn run(
+    mut rtc: Rtc,
+    socket: UdpSocket,
+    commands: Receiver<Command>,
+    events: Sender<PeerEvent>,
+    mut state: LoopState,
+) -> Result<(), NetError> {
+    let mut buf = vec![0u8; 2000];
+    let local = socket.local_addr()?;
+    loop {
+        // Svuota l'output di str0m fino al prossimo timeout.
+        let timeout = loop {
+            match rtc.poll_output()? {
+                Output::Timeout(t) => break t,
+                Output::Transmit(t) => {
+                    if let Err(e) = socket.send_to(&t.contents, t.destination) {
+                        tracing::debug!("invio UDP non riuscito: {e}");
+                    }
+                }
+                Output::Event(e) => {
+                    if !handle_event(e, &mut state, &events) {
+                        return Ok(());
+                    }
+                }
+            }
+        };
+
+        // Un frame video in attesa da più di 30 ms è completo: nessuna parte nuova è arrivata.
+        if state
+            .pending_video
+            .as_ref()
+            .is_some_and(|(_, _, t)| t.elapsed() > Duration::from_millis(30))
+            && !flush_video(&mut state, &events)
+        {
+            return Ok(());
+        }
+
+        // Una mutazione alla volta: comando dell'applicazione, pacchetto o timeout.
+        match commands.try_recv() {
+            Ok(Command::Close) | Err(TryRecvError::Disconnected) => {
+                flush_video(&mut state, &events);
+                rtc.disconnect();
+                return Ok(());
+            }
+            Ok(Command::Send(frame)) => {
+                write_frame(&mut rtc, &mut state, frame)?;
+                continue;
+            }
+            Ok(Command::RequestKeyframe) => {
+                if let Some(mid) = state.video_mid {
+                    if let Some(mut w) = rtc.writer(mid) {
+                        let _ = w.request_keyframe(None, str0m::media::KeyframeRequestKind::Pli);
+                    }
+                }
+                continue;
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+
+        let wait = timeout
+            .saturating_duration_since(Instant::now())
+            .clamp(Duration::from_millis(1), POLL_SLICE);
+        socket.set_read_timeout(Some(wait))?;
+        buf.resize(2000, 0);
+        let input = match socket.recv_from(&mut buf) {
+            Ok((n, source)) => {
+                buf.truncate(n);
+                match buf.as_slice().try_into() {
+                    Ok(contents) => Input::Receive(
+                        Instant::now(),
+                        Receive {
+                            proto: Protocol::Udp,
+                            source,
+                            destination: local,
+                            contents,
+                        },
+                    ),
+                    Err(_) => continue,
+                }
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Input::Timeout(Instant::now())
+            }
+            Err(e) => return Err(e.into()),
+        };
+        rtc.handle_input(input)?;
+    }
+}
+
+/// Consegna il frame video in attesa. Restituisce `false` se nessuno ascolta più.
+fn flush_video(state: &mut LoopState, events: &Sender<PeerEvent>) -> bool {
+    match state.pending_video.take() {
+        Some((_, frame, _)) => events.send(PeerEvent::Frame(frame)).is_ok(),
+        None => true,
+    }
+}
+
+/// Restituisce `false` quando la connessione è terminata.
+fn handle_event(event: Event, state: &mut LoopState, events: &Sender<PeerEvent>) -> bool {
+    match event {
+        Event::Connected => {
+            state.connected = true;
+            let _ = events.send(PeerEvent::Connected);
+        }
+        Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
+            flush_video(state, events);
+            let _ = events.send(PeerEvent::Disconnected);
+            return false;
+        }
+        Event::MediaAdded(m) => match m.kind {
+            MediaKind::Video => state.video_mid = Some(m.mid),
+            MediaKind::Audio => state.audio_mid = Some(m.mid),
+        },
+        Event::KeyframeRequest(_) => {
+            let _ = events.send(PeerEvent::KeyframeRequested);
+        }
+        Event::MediaData(d) => {
+            let track = if d.params.spec().codec.is_audio() {
+                Track::Audio
+            } else {
+                Track::Video
+            };
+            let pts_us = match d.ext_vals.user_values.get::<PresentationTime>() {
+                Some(p) => p.0,
+                None => {
+                    d.time.rebase(str0m::media::Frequency::MICROS).numer() as i64 - RTP_OFFSET_US
+                }
+            };
+            let keyframe = d.is_keyframe();
+            let frame = ReceivedFrame {
+                track,
+                pts_us,
+                keyframe,
+                contiguous: d.contiguous,
+                data: d.data,
+            };
+            if track == Track::Audio {
+                return events.send(PeerEvent::Frame(frame)).is_ok();
+            }
+            // Stesso timestamp del frame in attesa: è un'altra parte della stessa unità di accesso.
+            if let Some((time, pending, _)) = state.pending_video.as_mut() {
+                if *time == d.time {
+                    let mut joined = Vec::with_capacity(pending.data.len() + frame.data.len());
+                    joined.extend_from_slice(&pending.data);
+                    joined.extend_from_slice(&frame.data);
+                    pending.data = joined.into();
+                    pending.keyframe |= frame.keyframe;
+                    pending.contiguous &= frame.contiguous;
+                    return true;
+                }
+            }
+            if !flush_video(state, events) {
+                return false;
+            }
+            state.pending_video = Some((d.time, frame, Instant::now()));
+        }
+        _ => {}
+    }
+    true
+}
+
+fn write_frame(rtc: &mut Rtc, state: &mut LoopState, frame: OutgoingFrame) -> Result<(), NetError> {
+    if !state.connected {
+        return Ok(());
+    }
+    let mid = match frame.track {
+        Track::Video => {
+            if state.waiting_keyframe && !frame.keyframe {
+                return Ok(());
+            }
+            state.waiting_keyframe = false;
+            state.video_mid
+        }
+        Track::Audio => state.audio_mid,
+    };
+    let Some(mid) = mid else { return Ok(()) };
+    let Some(writer) = rtc.writer(mid) else {
+        return Ok(());
+    };
+    let Some(pt) = writer
+        .payload_params()
+        .find(|p| p.spec().codec != Codec::Rtx)
+        .map(|p| p.pt())
+    else {
+        return Ok(());
+    };
+    let us = (frame.pts_us + RTP_OFFSET_US).max(0) as u64;
+    let time = match frame.track {
+        Track::Video => {
+            // Crescente nell'ordine di decodifica, anche con i B-frame.
+            let rtp = us * 9 / 100;
+            let rtp = state.last_video_rtp.map_or(rtp, |last| rtp.max(last + 1));
+            state.last_video_rtp = Some(rtp);
+            MediaTime::from_90khz(rtp)
+        }
+        Track::Audio => MediaTime::new(us * 48 / 1000, str0m::media::Frequency::FORTY_EIGHT_KHZ),
+    };
+    // str0m ordina i pacchetti in uscita per wallclock: deve seguire l'ordine di invio come il
+    // timestamp RTP, quindi si ricava da quello e non dal PTS.
+    let wallclock = state.start + Duration::from(time);
+    let writer = writer.user_extension_value(PresentationTime(frame.pts_us));
+    writer.write(pt, wallclock, time, frame.data)?;
+    Ok(())
+}

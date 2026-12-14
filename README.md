@@ -11,13 +11,14 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 | `crates/kaast-core` | tipi condivisi: modalità *Fluida* e *Fedele*, codec, configurazione dello stream, codici di sessione |
 | `crates/kaast-capture` | interfacce di cattura video e audio, sorgente di prova, segnaposto per Windows (WGC, WASAPI) e Linux (portale, PipeWire) |
 | `crates/kaast-codec` | scelta del codec in base alla GPU (AV1 o HEVC 4:2:0 per i video, HEVC 4:4:4 per il desktop), interfaccia degli encoder e piano della modalità file (invio diretto o ricodifica) |
-| `crates/kaast-media` | modalità file: legge un video locale con FFmpeg, passa il video senza ricodifica, converte l'audio in Opus mantenendo la sincronia; strumento `kaast-file` |
+| `crates/kaast-media` | modalità file: legge un video locale con FFmpeg, passa il video senza ricodifica, converte l'audio in Opus mantenendo la sincronia; strumenti `kaast-file`, `kaast-host` e `kaast-viewer` |
+| `crates/kaast-net` | trasporto WebRTC (str0m): una connessione diretta dall'host a ogni spettatore, video senza ricodifica e audio Opus; client del server di segnalazione |
 | `crates/kaast-signal` | server di segnalazione WebSocket: stanze con codice, inoltro di offerte e candidati WebRTC |
 | `apps/kaast-desktop` | app desktop Tauri 2 (UI in `ui/`, core Rust in `src-tauri/`) |
 
 ## Requisiti
 
-- Rust stabile (1.82 o successivo).
+- Rust stabile (1.89 o successivo).
 - Per l'app desktop su Linux: `webkit2gtk-4.1` e le altre [dipendenze di Tauri](https://v2.tauri.app/start/prerequisites/). Su Fedora:
   `sudo dnf install webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel`.
   Su Bazzite conviene lavorare in un container Distrobox Fedora.
@@ -27,7 +28,7 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 ## Comandi
 
 ```sh
-cargo test                       # core, cattura, codec, segnalazione
+cargo test                       # core, cattura, codec, segnalazione, trasporto WebRTC
 cargo run -p kaast-signal        # server di segnalazione su 0.0.0.0:8787
 cargo run -p kaast-desktop       # app desktop
 cargo test -p kaast-media        # modalità file (richiede FFmpeg)
@@ -43,6 +44,24 @@ cargo run -p kaast-media --bin kaast-file -- run film.mkv --out verifica.mkv
 `probe` mostra codec, tracce audio, bitrate di picco e se il video può essere inviato senza ricodifica.
 `run` elabora tutto il file come farebbe l'host e stampa bitrate e sincronia dell'audio; con `--out` scrive un MKV con il video originale e l'audio in Opus, da aprire in un lettore per controllare a occhio e a orecchio. `--realtime` lo fa alla velocità di riproduzione.
 
+### Guardare un video insieme in rete locale
+
+Su un computer della rete avvia il server di segnalazione, poi su quello con il film l'host:
+
+```sh
+cargo run --release -p kaast-signal
+cargo run --release -p kaast-media --bin kaast-host -- film.mkv --server ws://IP_DEL_SERVER:8787/ws
+```
+
+L'host stampa un codice tipo `ABCD-EFGH`. Ogni spettatore (fino a 5) entra con:
+
+```sh
+cargo run --release -p kaast-media --bin kaast-viewer -- ABCD-EFGH --server ws://IP_DEL_SERVER:8787/ws
+```
+
+Quando gli spettatori sono collegati, premi Invio sull'host (oppure usa `--wait N` per partire con N spettatori). Il video arriva così com'è (H.264, HEVC o AV1), l'audio in Opus. Per ora lo spettatore non riproduce ancora: salva quello che riceve in `ricevuto.mkv` e stampa bitrate e pacchetti persi; la riproduzione con decodifica in GPU è il prossimo passo.
+Per ora funziona solo in rete locale (niente STUN/TURN). Su Windows il firewall chiede di consentire il traffico alla prima esecuzione.
+
 Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 5).
 
 ### Protocollo di segnalazione
@@ -51,6 +70,8 @@ Messaggi JSON su `ws://<host>:8787/ws`:
 
 - dall'app: `{"type":"host"}`, `{"type":"join","code":"ABCD-EFGH"}`, `{"type":"signal","to":2,"payload":{...}}`;
 - dal server: `hosted`, `joined`, `peer-joined`, `peer-left`, `signal`, `room-closed`, `error`.
+
+Il `payload` di `signal` è `{"kind":"offer","sdp":"...","info":{...}}` dall'host (con codec, risoluzione e titolo) e `{"kind":"answer","sdp":"..."}` dallo spettatore. Gli SDP contengono già i candidati ICE, quindi basta uno scambio.
 
 Il server non vede mai audio o video: inoltra solo i messaggi che servono ad aprire la connessione WebRTC diretta.
 

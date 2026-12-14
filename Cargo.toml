@@ -6,6 +6,7 @@ members = [
     "crates/kaast-codec",
     "crates/kaast-signal",
     "crates/kaast-media",
+    "crates/kaast-net",
     "apps/kaast-desktop/src-tauri",
 ]
 # kaast-media richiede le librerie di sviluppo di FFmpeg; l'app desktop richiede le librerie di sistema di Tauri (webkit2gtk su Linux):
@@ -15,12 +16,13 @@ default-members = [
     "crates/kaast-capture",
     "crates/kaast-codec",
     "crates/kaast-signal",
+    "crates/kaast-net",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.89"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/lodaci/KAAST"
 
@@ -29,6 +31,8 @@ kaast-core = { path = "crates/kaast-core" }
 kaast-capture = { path = "crates/kaast-capture" }
 kaast-codec = { path = "crates/kaast-codec" }
 kaast-media = { path = "crates/kaast-media" }
+kaast-net = { path = "crates/kaast-net" }
+kaast-signal = { path = "crates/kaast-signal" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

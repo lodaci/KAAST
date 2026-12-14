@@ -1,6 +1,6 @@
 //! Messaggi JSON scambiati tra app e server di segnalazione.
 
-use kaast_core::SessionCode;
+use crate::SessionCode;
 use serde::{Deserialize, Serialize};
 
 pub type PeerId = u64;
