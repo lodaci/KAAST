@@ -15,6 +15,9 @@ ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 no() { printf '  \033[31m✗\033[0m %s\n' "$1"; problems=$((problems + 1)); }
 info() { printf '    %s\n' "$1"; }
 problems=0
+https_port=${KAAST_HTTPS_PORT:-443}
+turn_port=${KAAST_TURN_PORT:-3478}
+if [ "$https_port" = 443 ]; then base="https://${KAAST_DOMAIN:-?}"; else base="https://${KAAST_DOMAIN:-?}:$https_port"; fi
 
 # Vero se $1 è un IPv4 in 100.64.0.0/10 (spazio riservato al CGNAT degli operatori).
 is_cgnat() {
@@ -67,29 +70,35 @@ else
 fi
 
 echo "4. Servizi sul NUC"
-for port in 80 443; do
+if [ "${KAAST_TLS:-http}" = duckdns ]; then
+  info "certificato via DuckDNS (KAAST_TLS=duckdns): la porta 80 non serve"
+  tcp_ports=$https_port
+else
+  tcp_ports="80 $https_port"
+fi
+for port in $tcp_ports; do
   if ss -lnt "sport = :$port" 2>/dev/null | grep -q LISTEN; then
     ok "TCP $port in ascolto"
   else
     no "TCP $port non in ascolto: i container sono avviati?"
   fi
 done
-if ss -lnu "sport = :3478" 2>/dev/null | grep -q 3478; then
-  ok "UDP 3478 in ascolto (relay TURN)"
+if ss -lnu "sport = :$turn_port" 2>/dev/null | grep -q "$turn_port"; then
+  ok "UDP $turn_port in ascolto (relay TURN)"
 else
-  no "UDP 3478 non in ascolto: avvia con --profile relay"
+  no "UDP $turn_port non in ascolto: avvia con --profile relay"
 fi
 
 echo "5. Raggiungibile dall'indirizzo pubblico"
-if [ -n "${KAAST_DOMAIN:-}" ] && curl -fsS --max-time 10 "https://$KAAST_DOMAIN/health" >/dev/null 2>&1; then
-  ok "https://$KAAST_DOMAIN/health risponde anche da dentro casa"
+if [ -n "${KAAST_DOMAIN:-}" ] && curl -fsS --max-time 10 "$base/health" >/dev/null 2>&1; then
+  ok "$base/health risponde anche da dentro casa"
   info "Il router inoltra le porte e fa il \"loopback\": anche i PC di casa possono"
-  info "usare wss://$KAAST_DOMAIN/ws."
+  info "usare wss://${base#https://}/ws."
 else
-  no "https://${KAAST_DOMAIN:-?}/health non risponde da dentro casa"
+  no "$base/health non risponde da dentro casa"
   info "Prova dal telefono con il Wi-Fi spento. Se lì risponde, le porte sono giuste ma"
   info "il router non fa il loopback (vedi la guida). Se non risponde nemmeno lì,"
-  info "controlla l'inoltro delle porte TCP 80 e 443 verso il NUC."
+  info "controlla l'inoltro delle porte TCP ($tcp_ports) verso il NUC."
 fi
 
 echo

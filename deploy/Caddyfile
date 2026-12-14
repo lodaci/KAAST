@@ -1,5 +1,17 @@
-# HTTPS automatico (Let's Encrypt) davanti al server delle stanze.
-# KAAST_DOMAIN: il nome del server, ad esempio 203-0-113-7.sslip.io.
+# Come ottenere il certificato, scelto con KAAST_TLS in deploy/.env:
+#   http     (predefinito) prova via porte 80/443, il caso normale su un VPS;
+#   duckdns  prova via DNS con il token di DuckDNS, nessuna porta da aprire per il
+#            certificato (server di casa con porte limitate).
+(tls_http) {
+}
+
+(tls_duckdns) {
+	tls {
+		dns duckdns {env.KAAST_DUCKDNS_TOKEN}
+	}
+}
+
 {$KAAST_DOMAIN} {
+	import tls_{$KAAST_TLS:http}
 	reverse_proxy signal:8787
 }
