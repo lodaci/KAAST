@@ -75,8 +75,13 @@ jobs:
       - name: FFmpeg 8 (librerie condivise, build GPL di BtbN)
         shell: pwsh
         run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.0-latest-win64-gpl-shared-8.0.zip"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          # Il nome del file cambia a ogni release: si sceglie dall'elenco.
+          $headers = @{ Authorization = "Bearer ${{ github.token }}" }
+          $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -match '^ffmpeg-n8\.[0-9.]+.*-win64-gpl-shared-8\.[0-9]+\.zip$' } | Select-Object -First 1
+          if (-not $asset) { $release.assets.name | Write-Host; throw "build FFmpeg 8 non trovata" }
+          Write-Host "Scarico $($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile ffmpeg.zip
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-tmp
           Move-Item (Get-ChildItem ffmpeg-tmp)[0].FullName ffmpeg
           "$env:FFMPEG_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
