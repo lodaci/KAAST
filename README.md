@@ -11,15 +11,17 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 | `crates/kaast-core` | tipi condivisi: modalità *Fluida* e *Fedele*, codec, configurazione dello stream, codici di sessione |
 | `crates/kaast-capture` | interfacce di cattura video e audio, sorgente di prova, segnaposto per Windows (WGC, WASAPI) e Linux (portale, PipeWire) |
 | `crates/kaast-codec` | scelta del codec in base alla GPU (AV1 o HEVC 4:2:0 per i video, HEVC 4:4:4 per il desktop), interfaccia degli encoder e piano della modalità file (invio diretto o ricodifica) |
+| `crates/kaast-media` | modalità file: legge un video locale con FFmpeg, passa il video senza ricodifica, converte l'audio in Opus mantenendo la sincronia; strumento `kaast-file` |
 | `crates/kaast-signal` | server di segnalazione WebSocket: stanze con codice, inoltro di offerte e candidati WebRTC |
 | `apps/kaast-desktop` | app desktop Tauri 2 (UI in `ui/`, core Rust in `src-tauri/`) |
 
 ## Requisiti
 
-- Rust stabile (1.80 o successivo).
+- Rust stabile (1.82 o successivo).
 - Per l'app desktop su Linux: `webkit2gtk-4.1` e le altre [dipendenze di Tauri](https://v2.tauri.app/start/prerequisites/). Su Fedora:
   `sudo dnf install webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel`.
   Su Bazzite conviene lavorare in un container Distrobox Fedora.
+- Per `kaast-media`: le librerie di sviluppo di FFmpeg (6 o successivo) e clang. Su Fedora: `sudo dnf install ffmpeg-free-devel clang`; su Ubuntu: `sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libavfilter-dev libavdevice-dev clang`. Per i test serve anche la CLI `ffmpeg` con libx264 e libx265. Su Windows il supporto arriverà con FFmpeg tramite vcpkg.
 - Per l'app desktop su Windows: WebView2 (già presente in Windows 10/11) e gli strumenti di build di Visual Studio.
 
 ## Comandi
@@ -28,7 +30,18 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 cargo test                       # core, cattura, codec, segnalazione
 cargo run -p kaast-signal        # server di segnalazione su 0.0.0.0:8787
 cargo run -p kaast-desktop       # app desktop
+cargo test -p kaast-media        # modalità file (richiede FFmpeg)
 ```
+
+### Provare la modalità file su un tuo video
+
+```sh
+cargo run -p kaast-media --bin kaast-file -- probe film.mkv --viewers 5 --upload-mbit 100
+cargo run -p kaast-media --bin kaast-file -- run film.mkv --out verifica.mkv
+```
+
+`probe` mostra codec, tracce audio, bitrate di picco e se il video può essere inviato senza ricodifica.
+`run` elabora tutto il file come farebbe l'host e stampa bitrate e sincronia dell'audio; con `--out` scrive un MKV con il video originale e l'audio in Opus, da aprire in un lettore per controllare a occhio e a orecchio. `--realtime` lo fa alla velocità di riproduzione.
 
 Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 5).
 
