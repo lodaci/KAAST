@@ -74,6 +74,35 @@ inoltra verso l'indirizzo fisso del NUC:
 
 Non aprire altre porte, in particolare non la 22 (SSH).
 
+### Se il router accetta solo porte alte (Iliad e simili)
+
+Alcuni operatori, tra cui Iliad, dividono lo stesso indirizzo pubblico tra più clienti
+e a ciascuno lasciano solo una fascia di porte: il router rifiuta 80, 443 e 3478 e
+chiede una porta maggiore di 49152. KAAST funziona lo stesso con porte alte. Aggiungi
+in `deploy/.env`:
+
+```
+KAAST_TLS=duckdns
+KAAST_HTTPS_PORT=50443
+KAAST_TURN_PORT=50478
+```
+
+Con `KAAST_TLS=duckdns` il certificato HTTPS si ottiene dimostrando a Let's Encrypt
+di controllare il nome su DuckDNS (con lo stesso token), quindi la porta 80 non serve.
+Le porte da inoltrare al NUC diventano:
+
+| Protocollo | Porte         | A cosa serve                              |
+|------------|---------------|-------------------------------------------|
+| TCP        | 50443         | server delle stanze (wss)                 |
+| UDP        | 50478         | relay TURN                                |
+| UDP        | 49160-49200   | relay TURN, una porta per partecipante    |
+
+e l'indirizzo del server contiene la porta: `wss://mio-kaast.duckdns.org:50443/ws`
+(anche nella prova dal telefono: `https://mio-kaast.duckdns.org:50443/health`).
+
+In alternativa puoi chiedere all'operatore un indirizzo IPv4 tutto tuo (Iliad lo
+chiama "full stack"): con quello valgono le porte normali della tabella sopra.
+
 ## 5. Avvio
 
 ```sh

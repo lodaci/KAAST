@@ -2,6 +2,8 @@
 #   KAAST_DOMAIN=203-0-113-7.sslip.io docker compose up -d --build
 # Con il relay (vedi README.md):
 #   KAAST_DOMAIN=... KAAST_TURN_SECRET=... docker compose --profile relay up -d --build
+# Porte diverse da 443 e 3478 (router che inoltrano solo porte alte): KAAST_HTTPS_PORT,
+# KAAST_TURN_PORT e KAAST_TLS=duckdns, vedi casa/README.md.
 services:
   signal:
     build:
@@ -11,17 +13,22 @@ services:
     environment:
       KAAST_MAX_VIEWERS: "5"
       # Senza segreto il relay non viene offerto.
-      KAAST_TURN_URLS: "turn:${KAAST_DOMAIN}:3478"
+      KAAST_TURN_URLS: "turn:${KAAST_DOMAIN}:${KAAST_TURN_PORT:-3478}"
       KAAST_TURN_SECRET: ${KAAST_TURN_SECRET:-}
 
   caddy:
-    image: caddy:2
+    build:
+      context: .
+      dockerfile: caddy.Dockerfile
     restart: unless-stopped
     ports:
       - "80:80"
-      - "443:443"
+      # Dentro il container Caddy ascolta sempre sulla 443.
+      - "${KAAST_HTTPS_PORT:-443}:443"
     environment:
       KAAST_DOMAIN: ${KAAST_DOMAIN:?imposta KAAST_DOMAIN, ad esempio 203-0-113-7.sslip.io}
+      KAAST_TLS: ${KAAST_TLS:-http}
+      KAAST_DUCKDNS_TOKEN: ${KAAST_DUCKDNS_TOKEN:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -48,7 +55,7 @@ services:
       - --use-auth-secret
       - --static-auth-secret=${KAAST_TURN_SECRET:-}
       - --realm=kaast
-      - --listening-port=3478
+      - --listening-port=${KAAST_TURN_PORT:-3478}
       - --min-port=49160
       - --max-port=49200
       # 5 spettatori: al massimo 6 relay contemporanei, con margine.
