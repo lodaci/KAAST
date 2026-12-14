@@ -17,8 +17,10 @@ use crate::{
 
 /// I timestamp RTP non possono essere negativi: tutto viene spostato di 10 s.
 const RTP_OFFSET_US: i64 = 10_000_000;
-/// Attesa massima sul socket prima di controllare se ci sono frame da inviare.
-const POLL_SLICE: Duration = Duration::from_millis(2);
+/// Attesa massima tra due controlli del socket e dei comandi.
+const POLL_SLICE: Duration = Duration::from_micros(500);
+/// Tempo concesso dopo la chiusura per spedire i pacchetti ancora in coda.
+const CLOSE_GRACE: Duration = Duration::from_millis(300);
 /// Pacchetti video trattenuti per i reinvii: un keyframe 4K occupa centinaia di pacchetti.
 const VIDEO_SEND_BUFFER: usize = 8_000;
 
@@ -72,6 +74,8 @@ fn build_rtc(cfg: &PeerConfig, receiving: bool) -> Rtc {
     let mut b = Rtc::builder()
         .clear_codecs()
         .set_send_buffer_video(VIDEO_SEND_BUFFER)
+        // 10 s di pacchetti Opus (il predefinito è 50, cioè 1 s).
+        .set_send_buffer_audio(500)
         .set_extension(
             PTS_EXTENSION_ID,
             Extension::with_serializer(PTS_EXTENSION_URI, PresentationTimeSerializer),
@@ -305,6 +309,12 @@ fn run(
 ) -> Result<(), NetError> {
     let mut buf = vec![0u8; 2000];
     let local = socket.local_addr()?;
+    // Socket non bloccante e attese brevi con `thread::sleep`: su Windows il timeout di
+    // lettura del socket ha una risoluzione di ~15 ms, troppo grossolana per il ritmo
+    // di invio di str0m (l'audio restava indietro e veniva scartato).
+    socket.set_nonblocking(true)?;
+    // Dopo la chiusura si continua per poco a spedire quello che str0m ha ancora in coda.
+    let mut closing: Option<Instant> = None;
     loop {
         // Svuota l'output di str0m fino al prossimo timeout.
         let timeout = loop {
@@ -334,31 +344,34 @@ fn run(
         }
 
         // Una mutazione alla volta: comando dell'applicazione, pacchetto o timeout.
-        match commands.try_recv() {
-            Ok(Command::Close) | Err(TryRecvError::Disconnected) => {
-                flush_video(&mut state, &events);
+        if let Some(deadline) = closing {
+            if Instant::now() >= deadline {
                 rtc.disconnect();
                 return Ok(());
             }
-            Ok(Command::Send(frame)) => {
-                write_frame(&mut rtc, &mut state, frame)?;
-                continue;
-            }
-            Ok(Command::RequestKeyframe) => {
-                if let Some(mid) = state.video_mid {
-                    if let Some(mut w) = rtc.writer(mid) {
-                        let _ = w.request_keyframe(None, str0m::media::KeyframeRequestKind::Pli);
-                    }
+        } else {
+            match commands.try_recv() {
+                Ok(Command::Close) | Err(TryRecvError::Disconnected) => {
+                    flush_video(&mut state, &events);
+                    closing = Some(Instant::now() + CLOSE_GRACE);
                 }
-                continue;
+                Ok(Command::Send(frame)) => {
+                    write_frame(&mut rtc, &mut state, frame)?;
+                    continue;
+                }
+                Ok(Command::RequestKeyframe) => {
+                    if let Some(mid) = state.video_mid {
+                        if let Some(mut w) = rtc.writer(mid) {
+                            let _ =
+                                w.request_keyframe(None, str0m::media::KeyframeRequestKind::Pli);
+                        }
+                    }
+                    continue;
+                }
+                Err(TryRecvError::Empty) => {}
             }
-            Err(TryRecvError::Empty) => {}
         }
 
-        let wait = timeout
-            .saturating_duration_since(Instant::now())
-            .clamp(Duration::from_millis(1), POLL_SLICE);
-        socket.set_read_timeout(Some(wait))?;
         buf.resize(2000, 0);
         let input = match socket.recv_from(&mut buf) {
             Ok((n, source)) => {
@@ -377,8 +390,16 @@ fn run(
                 }
             }
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                Input::Timeout(Instant::now())
+                let now = Instant::now();
+                if now < timeout {
+                    std::thread::sleep((timeout - now).min(POLL_SLICE));
+                    continue;
+                }
+                Input::Timeout(now)
             }
+            // Su Windows un ICMP "porta non raggiungibile" arriva come errore di lettura:
+            // non riguarda questa connessione, si ignora.
+            Err(e) if e.kind() == ErrorKind::ConnectionReset => continue,
             Err(e) => return Err(e.into()),
         };
         rtc.handle_input(input)?;
