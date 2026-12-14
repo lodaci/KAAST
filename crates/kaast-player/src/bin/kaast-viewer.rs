@@ -1,12 +1,12 @@
 //! Spettatore KAAST: entra in una stanza con il codice e guarda il film dell'host.
 //!
 //! ```text
-//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--bind IP]
+//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--bind IP]
 //! ```
 //!
 //! Apre una finestra con il video sincronizzato all'audio (F o doppio clic per lo
 //! schermo intero). `--out` salva anche quello che arriva; `--no-window` riceve e
-//! salva soltanto, senza riprodurre.
+//! salva soltanto, senza riprodurre. `--lan` non contatta i server STUN (solo rete locale).
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 
 use kaast_core::SessionCode;
 use kaast_media::Recorder;
-use kaast_net::{join_room, local_ip};
+use kaast_net::{join_room, local_ip, PeerConfig};
 use kaast_player::audio_out::AudioOutput;
 use kaast_player::{window, Pipeline};
 
-const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--bind IP]";
+const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--bind IP]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 struct Args {
@@ -29,6 +29,7 @@ struct Args {
     out: Option<PathBuf>,
     window: bool,
     bind: IpAddr,
+    lan: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -44,6 +45,7 @@ fn parse_args() -> Result<Args, String> {
         out: None,
         window: true,
         bind: local_ip(),
+        lan: false,
     };
     while let Some(flag) = it.next() {
         let mut value = || {
@@ -54,6 +56,7 @@ fn parse_args() -> Result<Args, String> {
             "--server" => args.server = value()?,
             "--out" => args.out = Some(value()?.into()),
             "--no-window" => args.window = false,
+            "--lan" => args.lan = true,
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
         }
@@ -65,7 +68,11 @@ fn parse_args() -> Result<Args, String> {
 }
 
 fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
-    let joined = join_room(&args.server, &args.code, args.bind)?;
+    let mut cfg = PeerConfig::receiver(args.bind);
+    if !args.lan {
+        cfg = cfg.with_internet();
+    }
+    let joined = join_room(&args.server, &args.code, cfg)?;
     let info = joined.info.clone();
     println!(
         "Entrato nella stanza {}: «{}» ({:?} {}x{}).",

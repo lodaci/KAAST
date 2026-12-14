@@ -1,0 +1,29 @@
+# Server pubblico di KAAST: server delle stanze dietro HTTPS.
+#   KAAST_DOMAIN=203-0-113-7.sslip.io docker compose up -d --build
+services:
+  signal:
+    build:
+      context: ..
+      dockerfile: deploy/signal.Dockerfile
+    restart: unless-stopped
+    environment:
+      KAAST_MAX_VIEWERS: "5"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      KAAST_DOMAIN: ${KAAST_DOMAIN:?imposta KAAST_DOMAIN, ad esempio 203-0-113-7.sslip.io}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - signal
+
+volumes:
+  caddy_data:
+  caddy_config:

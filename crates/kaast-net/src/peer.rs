@@ -19,6 +19,8 @@ use crate::{
 const RTP_OFFSET_US: i64 = 10_000_000;
 /// Attesa massima tra due controlli del socket e dei comandi.
 const POLL_SLICE: Duration = Duration::from_micros(500);
+/// Attesa massima per ogni server STUN.
+const STUN_TIMEOUT: Duration = Duration::from_millis(700);
 /// Tempo concesso dopo la chiusura per spedire i pacchetti ancora in coda.
 const CLOSE_GRACE: Duration = Duration::from_millis(300);
 /// Pacchetti video trattenuti per i reinvii: un keyframe 4K occupa centinaia di pacchetti.
@@ -109,6 +111,24 @@ fn bind(cfg: &PeerConfig, rtc: &mut Rtc) -> Result<UdpSocket, NetError> {
     let addr = socket.local_addr()?;
     let candidate = Candidate::host(addr, "udp").map_err(|e| NetError::Candidate(e.to_string()))?;
     rtc.add_local_candidate(candidate);
+    // Indirizzo pubblico visto da Internet: permette il collegamento diretto attraverso il router.
+    if !cfg.stun_servers.is_empty() {
+        match crate::stun::public_address(&socket, &cfg.stun_servers, STUN_TIMEOUT) {
+            Some(public) if public != addr => {
+                tracing::info!(%public, local = %addr, "indirizzo pubblico trovato con STUN");
+                match Candidate::server_reflexive(public, addr, "udp") {
+                    Ok(c) => {
+                        rtc.add_local_candidate(c);
+                    }
+                    Err(e) => tracing::warn!(error = %e, "candidato STUN non valido"),
+                }
+            }
+            Some(_) => {}
+            None => {
+                tracing::warn!("nessun server STUN ha risposto: solo collegamento in rete locale")
+            }
+        }
+    }
     Ok(socket)
 }
 

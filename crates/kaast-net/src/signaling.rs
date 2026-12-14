@@ -9,7 +9,7 @@
 //! offerta/risposta basta per collegarsi.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, TcpStream};
+use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
 use kaast_core::signal::{ClientMsg, PeerId, ServerMsg};
@@ -182,8 +182,9 @@ pub struct JoinedRoom {
 }
 
 /// Entra nella stanza `code` e si collega direttamente all'host.
-/// `bind_ip` è l'indirizzo locale per il traffico WebRTC (di solito [`crate::local_ip`]).
-pub fn join_room(url: &str, code: &SessionCode, bind_ip: IpAddr) -> Result<JoinedRoom, NetError> {
+/// `cfg` dice da quale indirizzo locale passa il traffico WebRTC e quali server STUN usare
+/// (di solito `PeerConfig::receiver(local_ip()).with_internet()`).
+pub fn join_room(url: &str, code: &SessionCode, cfg: PeerConfig) -> Result<JoinedRoom, NetError> {
     let mut client = SignalClient::connect(url)?;
     client.send(&ClientMsg::Join { code: code.clone() })?;
     let host_id = match client.recv()? {
@@ -196,7 +197,7 @@ pub fn join_room(url: &str, code: &SessionCode, bind_ip: IpAddr) -> Result<Joine
                 let Ok(Payload::Offer { sdp, info }) = serde_json::from_value(payload) else {
                     continue;
                 };
-                let (peer, answer) = ReceiverPeer::accept(&PeerConfig::receiver(bind_ip), &sdp)?;
+                let (peer, answer) = ReceiverPeer::accept(&cfg, &sdp)?;
                 client.send_payload(host_id, &Payload::Answer { sdp: answer })?;
                 return Ok(JoinedRoom {
                     peer,

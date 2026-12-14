@@ -2,3 +2,7 @@
 **/target
 node_modules/
 apps/kaast-desktop/src-tauri/gen/
+
+# File di prova salvati dagli strumenti
+/ricevuto.mkv
+/verifica.mkv
