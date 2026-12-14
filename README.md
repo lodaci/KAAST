@@ -22,10 +22,35 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 - Rust stabile (1.89 o successivo).
 - Per l'app desktop su Linux: `webkit2gtk-4.1` e le altre [dipendenze di Tauri](https://v2.tauri.app/start/prerequisites/). Su Fedora:
   `sudo dnf install webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel`.
-  Su Bazzite conviene lavorare in un container Distrobox Fedora.
-- Per `kaast-player` su Linux servono anche gli header di ALSA (`alsa-lib-devel` su Fedora, `libasound2-dev` su Ubuntu); l'audio passa comunque da PipeWire. Per la decodifica in GPU su Linux serve il driver VAAPI (`mesa-va-drivers-freeworld` su Fedora per AMD, `intel-media-driver` per Intel; Bazzite li ha già).
-- Per `kaast-media`: le librerie di sviluppo di FFmpeg (6 o successivo) e clang. Su Fedora: `sudo dnf install ffmpeg-free-devel clang`; su Ubuntu: `sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libavfilter-dev libavdevice-dev clang`. Per i test serve anche la CLI `ffmpeg` con libx264 e libx265. Su Windows il supporto arriverà con FFmpeg tramite vcpkg.
+  Su Bazzite conviene lavorare in un container Distrobox Fedora (vedi [Compilare su Bazzite](#compilare-su-bazzite)).
+- Per `kaast-player` su Linux servono anche gli header di ALSA (`alsa-lib-devel` su Fedora, `libasound2-dev` su Ubuntu); l'audio passa comunque da PipeWire. Per la decodifica in GPU su Linux serve il driver VAAPI (su Fedora per AMD `mesa-va-drivers-freeworld` di RPM Fusion, perché quello di Fedora non decodifica H.264 e HEVC; per Intel `intel-media-driver`; Bazzite li ha già, ma un container Distrobox no). Con `vainfo` (pacchetto `libva-utils`) si controlla che compaia `VAProfileH264High`.
+- Per `kaast-media`: le librerie di sviluppo di FFmpeg (6 o successivo) e clang. Su Fedora serve FFmpeg di [RPM Fusion](https://rpmfusion.org) (quello di Fedora, `ffmpeg-free`, non decodifica H.264 e HEVC): `sudo dnf install --allowerasing ffmpeg ffmpeg-devel clang`; su Ubuntu: `sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libavfilter-dev libavdevice-dev clang`. Per i test serve anche la CLI `ffmpeg` con libx264 e libx265. Su Windows il supporto arriverà con FFmpeg tramite vcpkg.
 - Per l'app desktop su Windows: WebView2 (già presente in Windows 10/11) e gli strumenti di build di Visual Studio.
+
+### Compilare su Bazzite
+
+Bazzite è un sistema immutabile: KAAST si compila in un container [Distrobox](https://distrobox.it) Fedora, che condivide con il sistema la cartella home, la finestra, l'audio e la GPU.
+
+```sh
+distrobox create --name kaast --image quay.io/fedora/fedora:latest   # con NVIDIA aggiungi --nvidia
+distrobox enter kaast
+sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
+sudo dnf install -y --allowerasing ffmpeg ffmpeg-devel clang gcc git gh pkgconf-pkg-config alsa-lib-devel pipewire-alsa
+sudo dnf install -y mesa-va-drivers-freeworld   # GPU AMD (H.264 e HEVC in VAAPI); per Intel: intel-media-driver
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source ~/.cargo/env
+gh auth login && gh repo clone lodaci/KAAST && cd KAAST
+cargo build --release -p kaast-signal -p kaast-media -p kaast-player
+```
+
+Prova sullo stesso PC, in tre terminali (ognuno con `distrobox enter kaast` e `cd KAAST`):
+
+```sh
+./target/release/kaast-signal
+./target/release/kaast-host ~/Video/film.mkv --lan
+./target/release/kaast-viewer CODICE --lan
+```
+
+`pipewire-alsa` porta l'audio del container a PipeWire; il driver VAAPI del container serve per la decodifica in GPU (il titolo della finestra dello spettatore dice se è attiva).
 
 ## Comandi
 
