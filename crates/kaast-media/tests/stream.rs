@@ -118,14 +118,21 @@ fn check_recording(name: &str, received: &[ReceivedFrame], sent_video: usize) {
             let head: Vec<String> = f.data.iter().take(4).map(|b| format!("{b:02x}")).collect();
             format!("pts {} len {} [{}]", f.pts_us, f.data.len(), head.join(" "))
         };
+        // Pacchetti non "normali": codice di frame diverso da 0 o troppo grandi.
+        let unusual: Vec<_> = audio
+            .iter()
+            .filter(|f| f.data.is_empty() || f.data[0] & 3 != 0 || f.data.len() > 1276)
+            .collect();
         let mut by_size = audio.clone();
-        by_size.sort_by_key(|f| f.data.len());
+        by_size.sort_by_key(|f| std::cmp::Reverse(f.data.len()));
         panic!(
-            "il file salvato non si decodifica: {}\nprimi: {:?}\nultimi: {:?}\npiù piccoli: {:?}",
+            "il file salvato non si decodifica: {}\nprimi: {:?}\nultimi: {:?}\npiù grandi: {:?}\ninsoliti ({}): {:?}",
             String::from_utf8_lossy(&decode.stderr),
             audio.iter().take(3).map(describe).collect::<Vec<_>>(),
             audio.iter().rev().take(3).map(describe).collect::<Vec<_>>(),
             by_size.iter().take(4).map(describe).collect::<Vec<_>>(),
+            unusual.len(),
+            unusual.iter().take(6).map(describe).collect::<Vec<_>>(),
         );
     }
 }
