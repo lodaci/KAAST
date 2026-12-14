@@ -189,6 +189,14 @@ impl OpusTranscoder {
                 Some(pos) => {
                     let end = pos + (self.fifo.len() / CHANNELS) as i64;
                     let drift = expected - end;
+                    if std::env::var_os("KAAST_DEBUG_AUDIO").is_some()
+                        && self.stats.opus_packets < 8
+                    {
+                        eprintln!(
+                            "audio: pts {pts_us} µs, {} campioni, atteso {expected}, coda fino a {end}, scarto {drift}",
+                            samples.len() / CHANNELS
+                        );
+                    }
                     if drift > GAP_THRESHOLD {
                         self.fifo
                             .extend(std::iter::repeat_n(0.0, drift as usize * CHANNELS));
