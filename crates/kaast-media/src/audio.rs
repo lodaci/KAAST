@@ -128,9 +128,11 @@ impl OpusTranscoder {
             if frame.channel_layout().channels() == 0 {
                 frame.set_channel_layout(ChannelLayout::default(i32::from(frame.channels())));
             }
+            // `pts` prima di `timestamp`: quando il decoder scarta i campioni iniziali
+            // (ritardo dell'encoder, come i 256 campioni dell'AC-3) aggiorna solo il `pts`.
             let pts_us = frame
-                .timestamp()
-                .or(frame.pts())
+                .pts()
+                .or(frame.timestamp())
                 .map(|ts| to_micros(ts, self.in_tb) - self.start_offset_us);
             let (samples, held) = self.resample(&frame)?;
             // Il primo campione uscito dal resampler è più vecchio di questo frame di
