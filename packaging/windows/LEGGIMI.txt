@@ -1,0 +1,33 @@
+KAAST per Windows - versione di prova (Fase 0)
+==============================================
+
+Contiene:
+  kaast-signal.exe   server delle stanze (basta su un solo computer della rete)
+  kaast-host.exe     trasmette un video locale agli spettatori
+  kaast-viewer.exe   entra in una stanza e guarda il video
+  kaast-file.exe     analizza un video e dice se può essere inviato senza ricodifica
+  *.dll              librerie di FFmpeg (devono restare nella stessa cartella)
+
+Prova sullo stesso PC (tre finestre di PowerShell in questa cartella):
+
+  .\kaast-signal.exe
+  .\kaast-host.exe C:\percorso\film.mkv
+  .\kaast-viewer.exe CODICE
+
+L'host stampa il CODICE (tipo ABCD-EFGH). Quando lo spettatore è collegato,
+premi Invio nella finestra dell'host per avviare il film.
+
+Prova tra due computer della stessa rete: avvia kaast-signal.exe su uno dei due
+e aggiungi a host e spettatore
+
+  --server ws://IP_DEL_COMPUTER_CON_IL_SERVER:8787/ws
+
+Alla prima esecuzione Windows chiede di consentire l'accesso alla rete:
+consentilo per le reti private.
+
+Nella finestra dello spettatore: F o doppio clic per lo schermo intero,
+Esc per uscirne, Q per chiudere. Il titolo della finestra dice se il video
+è decodificato dalla GPU (D3D11VA) o in software.
+
+KAAST è software libero con licenza GPL-3.0-or-later (vedi LICENSE).
+Le DLL di FFmpeg sono la build GPL di BtbN (https://github.com/BtbN/FFmpeg-Builds).

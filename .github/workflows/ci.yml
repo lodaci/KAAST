@@ -59,3 +59,44 @@ jobs:
           sudo apt-get install -y ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libavfilter-dev libavdevice-dev clang libasound2-dev
       - run: cargo clippy -p kaast-media -p kaast-player --all-targets -- -D warnings
       - run: cargo test -p kaast-media -p kaast-player
+
+  windows-player:
+    name: Modalità file e player (windows-latest)
+    runs-on: windows-latest
+    env:
+      FFMPEG_DIR: ${{ github.workspace }}\ffmpeg
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: FFmpeg 8 (librerie condivise, build GPL di BtbN)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.0-latest-win64-gpl-shared-8.0.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-tmp
+          Move-Item (Get-ChildItem ffmpeg-tmp)[0].FullName ffmpeg
+          "$env:FFMPEG_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          & "$env:FFMPEG_DIR\bin\ffmpeg.exe" -version | Select-Object -First 1
+      - run: cargo clippy -p kaast-media -p kaast-player --all-targets -- -D warnings
+      - run: cargo test -p kaast-media -p kaast-player
+      - name: Pacchetto pronto da provare
+        shell: pwsh
+        run: |
+          cargo build --release -p kaast-signal -p kaast-media -p kaast-player
+          $out = "kaast-windows"
+          New-Item -ItemType Directory $out | Out-Null
+          foreach ($exe in "kaast-signal", "kaast-host", "kaast-viewer", "kaast-file") {
+            Copy-Item "target\release\$exe.exe" $out
+          }
+          Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $out
+          Copy-Item packaging\windows\LEGGIMI.txt $out
+          Copy-Item LICENSE $out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaast-windows
+          path: kaast-windows
+          retention-days: 30
