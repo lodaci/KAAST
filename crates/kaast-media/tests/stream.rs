@@ -122,6 +122,7 @@ fn check_recording(name: &str, received: &[ReceivedFrame], sent_video: usize) {
         let unusual: Vec<_> = audio
             .iter()
             .filter(|f| f.data.is_empty() || f.data[0] & 3 != 0 || f.data.len() > 1276)
+            .copied()
             .collect();
         let mut by_size = audio.clone();
         by_size.sort_by_key(|f| std::cmp::Reverse(f.data.len()));
