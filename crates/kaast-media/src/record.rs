@@ -148,6 +148,10 @@ impl Recorder {
             (*par).codec_type = ffi::AVMediaType::AVMEDIA_TYPE_AUDIO;
             (*par).codec_id = ffi::AVCodecID::AV_CODEC_ID_OPUS;
             (*par).sample_rate = 48_000;
+            // Come scrive l'encoder libopus: deve coincidere con il pre-skip dell'OpusHead
+            // (in Matroska diventa CodecDelay). I PTS ricevuti tengono già conto di questo ritardo.
+            (*par).initial_padding = i32::from(OPUS_PRE_SKIP);
+            (*par).frame_size = 960;
             ffi::av_channel_layout_default(&mut (*par).ch_layout, 2);
             set_extradata(par, &opus_head());
         }
@@ -168,12 +172,15 @@ fn parameter_sets(data: &[u8], wanted: impl Fn(&[u8]) -> bool) -> Vec<u8> {
     out
 }
 
+/// Campioni iniziali che il decoder scarta (lookahead di libopus a 48 kHz).
+const OPUS_PRE_SKIP: u16 = 312;
+
 /// Intestazione Opus (RFC 7845) per 48 kHz stereo, richiesta dal contenitore.
 fn opus_head() -> Vec<u8> {
     let mut h = b"OpusHead".to_vec();
     h.push(1); // versione
     h.push(2); // canali
-    h.extend_from_slice(&312u16.to_le_bytes()); // pre-skip di libopus
+    h.extend_from_slice(&OPUS_PRE_SKIP.to_le_bytes());
     h.extend_from_slice(&48_000u32.to_le_bytes());
     h.extend_from_slice(&0i16.to_le_bytes()); // guadagno
     h.push(0); // mappatura dei canali
