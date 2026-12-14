@@ -135,7 +135,17 @@ fn check(name: &str) {
         .iter()
         .filter(|f| f.track == Track::Video)
         .collect();
-    assert_eq!(recv_video.len(), sent_video.len(), "frame video ricevuti");
+    assert_eq!(
+        recv_video.len(),
+        sent_video.len(),
+        "frame video ricevuti; mancano (pts in ms): {:?}",
+        sent_video
+            .iter()
+            .map(|(pts, _)| *pts)
+            .filter(|pts| !recv_video.iter().any(|r| (r.pts_us - pts).abs() <= 12))
+            .map(|pts| pts / 1000)
+            .collect::<Vec<_>>()
+    );
     assert!(
         recv_video[0].keyframe,
         "il primo frame ricevuto è un keyframe"
@@ -166,9 +176,15 @@ fn check(name: &str) {
     // L'audio inviato prima della connessione non arriva: al massimo qualche pacchetto in meno.
     assert!(
         recv_audio.len() + 5 >= sent_audio.len(),
-        "{} pacchetti audio su {}",
+        "{} pacchetti audio su {}; mancano (pts in ms): {:?}",
         recv_audio.len(),
-        sent_audio.len()
+        sent_audio.len(),
+        sent_audio
+            .iter()
+            .map(|p| p.pts_us())
+            .filter(|pts| !recv_audio.iter().any(|r| (r.pts_us - pts).abs() <= 21))
+            .map(|pts| pts / 1000)
+            .collect::<Vec<_>>()
     );
     for r in &recv_audio {
         let s = sent_audio

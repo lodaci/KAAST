@@ -97,6 +97,11 @@ fn build_rtc(cfg: &PeerConfig, receiving: bool) -> Rtc {
 
 fn bind(cfg: &PeerConfig, rtc: &mut Rtc) -> Result<UdpSocket, NetError> {
     let socket = UdpSocket::bind(SocketAddr::new(cfg.bind_ip, 0))?;
+    // I buffer predefiniti (su Windows anche solo 8-64 KB) non reggono i picchi di un
+    // keyframe: pacchetti persi già in rete locale. Il sistema può ridurli, non è un errore.
+    let sock = socket2::SockRef::from(&socket);
+    let _ = sock.set_recv_buffer_size(4 << 20);
+    let _ = sock.set_send_buffer_size(1 << 20);
     let addr = socket.local_addr()?;
     let candidate = Candidate::host(addr, "udp").map_err(|e| NetError::Candidate(e.to_string()))?;
     rtc.add_local_candidate(candidate);
