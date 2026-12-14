@@ -151,6 +151,27 @@ fn check_recording(name: &str, received: &[ReceivedFrame], sent_video: usize) {
             })
             .take(6)
             .collect();
+        // Lo stesso controllo su un MKV Opus creato da FFmpeg stesso.
+        let reference = fixtures().join("riferimento_opus.mkv");
+        let make = std::process::Command::new("ffmpeg")
+            .args([
+                "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", "-ac", "2", "-c:a", "libopus",
+            ])
+            .arg(&reference)
+            .status()
+            .unwrap();
+        let ref_decode = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-xerror", "-i"])
+            .arg(&reference)
+            .args(["-f", "null", "-"])
+            .output()
+            .unwrap();
+        eprintln!(
+            "nostro: uscita {:?}; riferimento (creato: {make}): uscita {:?}, stderr {:?}",
+            decode.status.code(),
+            ref_decode.status.code(),
+            String::from_utf8_lossy(&ref_decode.stderr)
+        );
         eprintln!(
             "ffprobe: {} pacchetti audio nel file, {} ricevuti; estranei: {foreign:?}",
             listing.lines().count(),
