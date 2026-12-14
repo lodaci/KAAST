@@ -1,0 +1,155 @@
+//! Spettatore KAAST: entra in una stanza con il codice e guarda il film dell'host.
+//!
+//! ```text
+//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--bind IP]
+//! ```
+//!
+//! Apre una finestra con il video sincronizzato all'audio (F o doppio clic per lo
+//! schermo intero). `--out` salva anche quello che arriva; `--no-window` riceve e
+//! salva soltanto, senza riprodurre.
+
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use kaast_core::SessionCode;
+use kaast_media::Recorder;
+use kaast_net::{join_room, local_ip};
+use kaast_player::audio_out::AudioOutput;
+use kaast_player::{window, Pipeline};
+
+const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--bind IP]";
+const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
+
+struct Args {
+    code: SessionCode,
+    server: String,
+    out: Option<PathBuf>,
+    window: bool,
+    bind: IpAddr,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut it = std::env::args().skip(1);
+    let code = it
+        .next()
+        .ok_or(USAGE)?
+        .parse()
+        .map_err(|e| format!("codice non valido: {e}"))?;
+    let mut args = Args {
+        code,
+        server: std::env::var("KAAST_SERVER").unwrap_or_else(|_| DEFAULT_SERVER.into()),
+        out: None,
+        window: true,
+        bind: local_ip(),
+    };
+    while let Some(flag) = it.next() {
+        let mut value = || {
+            it.next()
+                .ok_or_else(|| format!("manca il valore di {flag}"))
+        };
+        match flag.as_str() {
+            "--server" => args.server = value()?,
+            "--out" => args.out = Some(value()?.into()),
+            "--no-window" => args.window = false,
+            "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
+            other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
+        }
+    }
+    if !args.window && args.out.is_none() {
+        args.out = Some("ricevuto.mkv".into());
+    }
+    Ok(args)
+}
+
+fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
+    let joined = join_room(&args.server, &args.code, args.bind)?;
+    let info = joined.info.clone();
+    println!(
+        "Entrato nella stanza {}: «{}» ({:?} {}x{}).",
+        args.code, info.title, info.video, info.width, info.height
+    );
+    let recorder = match &args.out {
+        Some(path) => Some(Recorder::create(path, info.clone())?),
+        None => None,
+    };
+    let pipeline = Pipeline::new(info.clone());
+
+    // L'uscita audio va aperta prima di ricevere: senza, l'orologio segue il tempo reale.
+    let _audio = if args.window {
+        match AudioOutput::open(pipeline.clone()) {
+            Ok(out) => {
+                println!("Audio su «{}» ({} canali).", out.device_name, out.channels);
+                Some(out)
+            }
+            Err(e) => {
+                eprintln!("{e}: riproduco senza audio.");
+                pipeline.audio_enabled.store(false, Ordering::Relaxed);
+                None
+            }
+        }
+    } else {
+        pipeline.audio_enabled.store(false, Ordering::Relaxed);
+        None
+    };
+    pipeline.spawn(joined.peer, recorder);
+
+    if args.window {
+        window::run(pipeline.clone(), info.title.clone())?;
+    } else {
+        println!("Ricezione senza finestra: Ctrl+C per interrompere.");
+        // Finisce quando la connessione cade o non arriva nulla per 5 secondi dopo l'inizio.
+        let (mut last_bytes, mut last_change) = (0, Instant::now());
+        while !pipeline.ended.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(200));
+            let bytes = pipeline.stats.bytes.load(Ordering::Relaxed);
+            if bytes != last_bytes {
+                (last_bytes, last_change) = (bytes, Instant::now());
+            } else if bytes > 0 && last_change.elapsed() > Duration::from_secs(5) {
+                println!("Nessun dato da 5 s: trasmissione finita.");
+                break;
+            }
+        }
+    }
+
+    let s = &pipeline.stats;
+    println!(
+        "Ricevuti {} frame video e {} pacchetti audio, {:.1} MB, {} buchi, {} errori di decodifica.",
+        s.video_frames.load(Ordering::Relaxed),
+        s.audio_packets.load(Ordering::Relaxed),
+        s.bytes.load(Ordering::Relaxed) as f64 / 1e6,
+        s.gaps.load(Ordering::Relaxed),
+        s.decode_errors.load(Ordering::Relaxed),
+    );
+    if let Some(b) = pipeline.backend() {
+        println!("Decodifica video: {b}.");
+    }
+    if let Some(path) = &args.out {
+        // Il salvataggio si chiude quando finisce la ricezione.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !pipeline.ended.load(Ordering::Relaxed) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        println!("Salvato in {}", path.display());
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("errore: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
