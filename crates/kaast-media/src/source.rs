@@ -3,6 +3,7 @@ use std::path::Path;
 use ff::media::Type;
 use ffmpeg_next as ff;
 
+use crate::annexb::AnnexB;
 use crate::audio::OpusTranscoder;
 use crate::{init, to_micros, MediaError};
 
@@ -38,6 +39,7 @@ pub struct FileSource {
     audio: Option<OpusTranscoder>,
     start_offset_us: i64,
     finished: bool,
+    annexb: Option<AnnexB>,
 }
 
 impl FileSource {
@@ -78,7 +80,15 @@ impl FileSource {
             audio,
             start_offset_us,
             finished: false,
+            annexb: None,
         })
+    }
+
+    /// Converte il video H.264/HEVC in Annex B (start code), come serve a RTP.
+    /// I NAL restano identici; per AV1 non cambia nulla.
+    pub fn with_annexb(mut self) -> Result<Self, MediaError> {
+        self.annexb = AnnexB::new(&self.video_parameters(), self.video_tb)?;
+        Ok(self)
     }
 
     /// Parametri del codec video (servono allo spettatore per configurare il decoder).
@@ -87,6 +97,29 @@ impl FileSource {
             .stream(self.video_index)
             .expect("stream video")
             .parameters()
+    }
+
+    /// Cosa annunciare agli spettatori. `video` è `None` se il codec va ricodificato.
+    pub fn stream_info(&self, title: &str) -> kaast_net::StreamInfo {
+        let par = self.video_parameters();
+        let video = match par.id() {
+            ff::codec::Id::H264 => Some(kaast_net::VideoFormat::H264),
+            ff::codec::Id::HEVC => Some(kaast_net::VideoFormat::H265),
+            ff::codec::Id::AV1 => Some(kaast_net::VideoFormat::Av1),
+            _ => None,
+        };
+        // SAFETY: lettura di campi dei parametri appena copiati.
+        let (width, height, delay) = unsafe {
+            let p = par.as_ptr();
+            ((*p).width, (*p).height, (*p).video_delay)
+        };
+        kaast_net::StreamInfo {
+            video,
+            width: width.max(0) as u32,
+            height: height.max(0) as u32,
+            reorder_depth: delay.clamp(0, 16) as u8,
+            title: title.to_owned(),
+        }
     }
 
     pub fn video_time_base(&self) -> ff::Rational {
@@ -129,7 +162,10 @@ impl FileSource {
                     .dts()
                     .map(|d| to_micros(d, self.video_tb) - self.start_offset_us),
                 keyframe: packet.is_key(),
-                data: packet.data().map(<[u8]>::to_vec).unwrap_or_default(),
+                data: match self.annexb.as_mut() {
+                    Some(conv) => conv.convert(packet.data().unwrap_or_default())?,
+                    None => packet.data().map(<[u8]>::to_vec).unwrap_or_default(),
+                },
             }]));
         }
         if Some(index) == self.audio_index {

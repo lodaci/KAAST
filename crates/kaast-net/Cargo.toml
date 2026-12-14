@@ -1,0 +1,20 @@
+[package]
+name = "kaast-net"
+description = "Trasporto WebRTC di KAAST (str0m): dall'host a ogni spettatore, video e audio Opus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+kaast-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tungstenite = "0.29"
+str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
+
+[dev-dependencies]
+kaast-signal.workspace = true
+tokio.workspace = true

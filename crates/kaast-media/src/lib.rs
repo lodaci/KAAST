@@ -7,15 +7,20 @@
 //! Tutti i timestamp sono in microsecondi dall'inizio del file, sullo stesso orologio
 //! per audio e video.
 
+mod annexb;
 mod audio;
+pub mod broadcast;
 mod probe;
+mod record;
 mod source;
 
 pub mod pacer;
 
+pub use annexb::{split_nals, AnnexB};
 pub use audio::{OpusTranscoder, SyncStats};
 pub use pacer::Pacer;
 pub use probe::{probe, AudioTrackInfo, MediaInfo};
+pub use record::Recorder;
 pub use source::{FileSource, MediaPacket};
 
 #[derive(Debug, thiserror::Error)]
