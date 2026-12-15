@@ -8,6 +8,7 @@
 //! - L'audio è Opus a 48 kHz.
 //! - Uno spettatore che entra a film iniziato riceve il video dal keyframe successivo.
 
+mod control;
 mod pacing;
 mod peer;
 pub mod signaling;
@@ -17,7 +18,8 @@ pub mod turn;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::Arc;
 
-pub use peer::{ReceiverPeer, SenderOffer, SenderPeer};
+pub use control::{Action, Control, PlaybackState};
+pub use peer::{ControlSender, ReceiverPeer, SenderOffer, SenderPeer};
 pub use signaling::{join_room, HostRoom, JoinedRoom, RoomEvent, SignalClient, Viewers};
 pub use turn::TurnCredentials;
 
@@ -58,6 +60,9 @@ pub struct OutgoingFrame {
     /// Tempo di presentazione in µs (può essere leggermente negativo per l'audio Opus).
     pub pts_us: i64,
     pub keyframe: bool,
+    /// Tratto continuo di riproduzione: cresce a ogni salto, così chi riceve sa che
+    /// i frame successivi non seguono i precedenti.
+    pub epoch: u32,
     pub data: Arc<[u8]>,
 }
 
@@ -69,6 +74,8 @@ pub struct ReceivedFrame {
     pub keyframe: bool,
     /// `false` se mancano pacchetti tra questo frame e il precedente.
     pub contiguous: bool,
+    /// Tratto di riproduzione (vedi [`OutgoingFrame::epoch`]); 0 con host che non lo indicano.
+    pub epoch: u32,
     pub data: Arc<[u8]>,
 }
 
@@ -79,6 +86,8 @@ pub enum PeerEvent {
     Frame(ReceivedFrame),
     /// Lo spettatore chiede un keyframe (ad esempio dopo una perdita di pacchetti).
     KeyframeRequested,
+    /// Messaggio sul canale di controllo (pausa, salti, richieste degli spettatori).
+    Control(Control),
 }
 
 #[derive(Debug, thiserror::Error)]

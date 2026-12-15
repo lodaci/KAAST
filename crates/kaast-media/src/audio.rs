@@ -41,6 +41,24 @@ pub struct OpusTranscoder {
     /// Posizione (in campioni a 48 kHz) del primo campione nella fifo.
     fifo_pos: Option<i64>,
     stats: SyncStats,
+    bitrate: usize,
+    /// L'encoder è stato svuotato a fine file: dopo un salto va riaperto.
+    finished: bool,
+}
+
+fn open_encoder(bitrate: usize) -> Result<ff::encoder::Audio, MediaError> {
+    let codec = ff::encoder::find_by_name("libopus")
+        .or_else(|| ff::encoder::find(Id::OPUS))
+        .ok_or(MediaError::NoOpusEncoder)?;
+    let mut enc = ff::codec::context::Context::new_with_codec(codec)
+        .encoder()
+        .audio()?;
+    enc.set_rate(RATE as i32);
+    enc.set_channel_layout(ChannelLayout::STEREO);
+    enc.set_format(Sample::F32(SampleType::Packed));
+    enc.set_bit_rate(bitrate);
+    enc.set_time_base((1, RATE as i32));
+    Ok(enc.open_as(codec)?)
 }
 
 impl OpusTranscoder {
@@ -53,18 +71,7 @@ impl OpusTranscoder {
         let decoder = ff::codec::context::Context::from_parameters(stream.parameters())?
             .decoder()
             .audio()?;
-        let codec = ff::encoder::find_by_name("libopus")
-            .or_else(|| ff::encoder::find(Id::OPUS))
-            .ok_or(MediaError::NoOpusEncoder)?;
-        let mut enc = ff::codec::context::Context::new_with_codec(codec)
-            .encoder()
-            .audio()?;
-        enc.set_rate(RATE as i32);
-        enc.set_channel_layout(ChannelLayout::STEREO);
-        enc.set_format(Sample::F32(SampleType::Packed));
-        enc.set_bit_rate(bitrate);
-        enc.set_time_base((1, RATE as i32));
-        let encoder = enc.open_as(codec)?;
+        let encoder = open_encoder(bitrate)?;
         let frame_size = match encoder.frame_size() {
             0 => 960,
             n => n as usize,
@@ -79,6 +86,8 @@ impl OpusTranscoder {
             fifo: Vec::new(),
             fifo_pos: None,
             stats: SyncStats::default(),
+            bitrate,
+            finished: false,
         })
     }
 
@@ -110,12 +119,23 @@ impl OpusTranscoder {
             out.extend(self.encode_ready()?);
         }
         self.encoder.send_eof()?;
+        self.finished = true;
         out.extend(self.receive_packets());
         Ok(out)
     }
 
     /// Da chiamare dopo un salto: scarta l'audio in attesa e riparte dal nuovo punto.
+    /// Anche encoder e resampler ripartono da zero: tratterrebbero campioni di prima del
+    /// salto, e l'encoder dedurrebbe i tempi dei pacchetti da quelli precedenti.
     pub fn reset(&mut self) {
+        match open_encoder(self.bitrate) {
+            Ok(e) => {
+                self.encoder = e;
+                self.finished = false;
+            }
+            Err(e) => eprintln!("encoder Opus non riaperto dopo il salto: {e}"),
+        }
+        self.resampler = None;
         self.decoder.flush();
         self.fifo.clear();
         self.fifo_pos = None;

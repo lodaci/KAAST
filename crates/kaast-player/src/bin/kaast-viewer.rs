@@ -5,7 +5,8 @@
 //! ```
 //!
 //! Apre una finestra con il video sincronizzato all'audio (F o doppio clic per lo
-//! schermo intero). `--out` salva anche quello che arriva; `--no-window` riceve e
+//! schermo intero). Spazio mette in pausa per tutti, le frecce saltano avanti e indietro
+//! (decide l'host). `--out` salva anche quello che arriva; `--no-window` riceve e
 //! salva soltanto, senza riprodurre. `--lan` non contatta i server STUN (solo rete locale).
 
 use std::net::IpAddr;
@@ -109,7 +110,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     pipeline.spawn(joined.peer, recorder);
 
     if args.window {
-        window::run(pipeline.clone(), info.title.clone())?;
+        window::run(pipeline.clone(), info.title.clone(), "in attesa dell'host…")?;
     } else {
         println!("Ricezione senza finestra: Ctrl+C per interrompere.");
         // Finisce quando la connessione cade o non arriva nulla per 5 secondi dopo l'inizio.

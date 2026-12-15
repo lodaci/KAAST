@@ -60,7 +60,7 @@ impl AudioOutput {
                 config,
                 move |out: &mut [f32], _| {
                     let frames = out.len() / channels;
-                    if !pipeline.started.load(Ordering::Relaxed) {
+                    if !pipeline.started.load(Ordering::Relaxed) || pipeline.is_paused() {
                         out.fill(0.0);
                         return;
                     }

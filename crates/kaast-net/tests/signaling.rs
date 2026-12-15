@@ -40,6 +40,7 @@ fn opus_like(i: u8) -> OutgoingFrame {
         track: Track::Audio,
         pts_us: i64::from(i) * 20_000,
         keyframe: true,
+        epoch: 0,
         data: vec![i; 40].into(),
     }
 }

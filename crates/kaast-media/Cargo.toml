@@ -16,7 +16,3 @@ ffmpeg-next = "9.1"
 [[bin]]
 name = "kaast-file"
 path = "src/bin/kaast-file.rs"
-
-[[bin]]
-name = "kaast-host"
-path = "src/bin/kaast-host.rs"

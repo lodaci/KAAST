@@ -185,10 +185,32 @@ impl FileSource {
     pub fn seek(&mut self, position_us: i64) -> Result<(), MediaError> {
         let target = position_us + self.start_offset_us;
         self.ictx.seek(target, ..target)?;
+        self.after_seek();
+        Ok(())
+    }
+
+    /// Salta in avanti: riprende dal primo keyframe da `position_us` in poi, così un
+    /// salto in avanti non torna mai indietro, anche con keyframe molto distanti.
+    /// Se dopo non ci sono keyframe, ripiega sul precedente.
+    pub fn seek_forward(&mut self, position_us: i64) -> Result<(), MediaError> {
+        let target = position_us + self.start_offset_us;
+        if self.ictx.seek(target, target..).is_err() {
+            self.ictx.seek(target, ..target)?;
+        }
+        self.after_seek();
+        Ok(())
+    }
+
+    fn after_seek(&mut self) {
         if let Some(a) = self.audio.as_mut() {
             a.reset();
         }
         self.finished = false;
-        Ok(())
+    }
+
+    /// Durata del video in µs, se il container la indica.
+    pub fn duration_us(&self) -> Option<i64> {
+        let d = self.ictx.duration();
+        (d > 0).then(|| d * 1_000_000 / i64::from(ff::ffi::AV_TIME_BASE))
     }
 }
