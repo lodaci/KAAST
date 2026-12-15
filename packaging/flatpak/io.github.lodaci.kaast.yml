@@ -25,6 +25,8 @@ finish-args:
 
 modules:
   - name: ffmpeg
+    # Senza simboli di debug: con quelli di Rust il disco della CI non basta.
+    no-debuginfo: true
     config-opts:
       - --enable-shared
       - --disable-static
@@ -43,6 +45,7 @@ modules:
 
   - name: icaro
     buildsystem: simple
+    no-debuginfo: true
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin
       prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
@@ -50,6 +53,7 @@ modules:
         CARGO_HOME: /run/build/icaro/cargo
         LIBCLANG_PATH: /usr/lib/sdk/llvm20/lib
         PKG_CONFIG_PATH: /app/lib/pkgconfig
+        CARGO_PROFILE_RELEASE_DEBUG: '0'
       build-args:
         - --share=network
     build-commands:
