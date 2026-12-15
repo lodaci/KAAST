@@ -117,6 +117,15 @@ cargo build --release -p kaast-player -p kaast-desktop
 ./target/release/kaast-desktop
 ```
 
+### Pacchetti
+
+La CI costruisce a ogni modifica, tra gli artifact della sua esecuzione su GitHub Actions:
+
+- `icaro-installer-windows`: installer di ICARO per Windows (NSIS, per l'utente corrente), con `kaast-host`, `kaast-viewer` e le librerie di FFmpeg;
+- `icaro-x86_64.flatpak` (artifact del job «Flatpak di ICARO»): da installare con `flatpak install --user icaro.flatpak`, poi `flatpak run io.github.lodaci.kaast`. Si costruisce anche in locale con `flatpak-builder --user --install --force-clean build packaging/flatpak/io.github.lodaci.kaast.yml`.
+
+Non sono ancora firmati né pubblicati su Flathub.
+
 ### Guardare insieme via Internet
 
 Serve un server delle stanze raggiungibile da Internet: la guida è in [deploy/README.md](deploy/README.md) (Docker, HTTPS automatico), e per un computer di casa sempre acceso in [deploy/casa/README.md](deploy/casa/README.md). Host e spettatori lo indicano con `--server wss://NOME_DEL_SERVER/ws`. Ogni computer scopre il proprio indirizzo pubblico con STUN, che basta con la maggior parte dei router di casa. Quando il collegamento diretto non riesce (alcuni operatori mobili, reti aziendali), audio e video passano dal relay TURN del server, se è stato attivato. `--lan` resta in rete locale, `--relay` usa solo il relay.
