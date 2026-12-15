@@ -151,6 +151,20 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(b) = pipeline.backend() {
         println!("Decodifica video: {b}.");
     }
+    let decoded = s.video_frames.load(Ordering::Relaxed).max(1);
+    println!(
+        "Tempo per decodificare e convertire un'immagine: in media {:.1} ms, al massimo {:.1} ms.",
+        s.decode_us_total.load(Ordering::Relaxed) as f64 / decoded as f64 / 1000.0,
+        s.decode_us_max.load(Ordering::Relaxed) as f64 / 1000.0,
+    );
+    if args.window {
+        println!(
+            "Immagini mostrate {}, di cui {} in ritardo; saltate {}.",
+            s.shown.load(Ordering::Relaxed),
+            s.shown_late.load(Ordering::Relaxed),
+            pipeline.video.lock().expect("coda video").dropped,
+        );
+    }
     if let Some(path) = &args.out {
         // Il salvataggio si chiude quando finisce la ricezione.
         let deadline = Instant::now() + Duration::from_secs(10);

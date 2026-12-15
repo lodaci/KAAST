@@ -246,6 +246,11 @@ impl ApplicationHandler for App {
                             .expect("coda video")
                             .take_due(clock);
                         if let Some(f) = frame {
+                            let stats = &self.pipeline.stats;
+                            stats.shown.fetch_add(1, Ordering::Relaxed);
+                            if clock - f.pts_us > 50_000 {
+                                stats.shown_late.fetch_add(1, Ordering::Relaxed);
+                            }
                             g.upload(&f);
                         }
                     }
