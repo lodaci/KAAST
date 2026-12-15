@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ICARO
+GenericName=Watch party
+Comment=Guarda video insieme a distanza, alla qualità originale
+Exec=kaast-desktop
+Icon=io.github.lodaci.kaast
+Terminal=false
+Categories=AudioVideo;Video;Network;
+Keywords=watch party;film;video;insieme;stream;

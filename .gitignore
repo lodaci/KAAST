@@ -9,3 +9,4 @@ apps/kaast-desktop/src-tauri/gen/
 /deploy/.env
 /deploy/.ip-pubblico
 apps/kaast-desktop/src-tauri/windows-extra/
+.flatpak-builder/
