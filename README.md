@@ -1,4 +1,6 @@
-# KAAST
+# ICARO
+
+**ICARO** sta per *Io CAsto ROba*. Il progetto si chiamava KAAST: la repo, i comandi (`kaast-host`, `kaast-viewer`, `kaast-signal`, `kaast-file`), i crate e le variabili `KAAST_*` mantengono per ora il vecchio nome.
 
 App open source per guardare video insieme a distanza (watch party). Chi ospita condivide un file video locale, inviato così com'è alla qualità originale, oppure schermo e audio del sistema; fino a 5 amici guardano e ascoltano in sincrono, fino a 4K nell'MVP e 8K in seguito.
 
@@ -29,7 +31,7 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 
 ### Compilare su Bazzite
 
-Bazzite è un sistema immutabile: KAAST si compila in un container [Distrobox](https://distrobox.it) Fedora, che condivide con il sistema la cartella home, la finestra, l'audio e la GPU.
+Bazzite è un sistema immutabile: ICARO si compila in un container [Distrobox](https://distrobox.it) Fedora, che condivide con il sistema la cartella home, la finestra, l'audio e la GPU.
 
 ```sh
 distrobox create --name kaast --image quay.io/fedora/fedora:latest   # con NVIDIA aggiungi --nvidia
@@ -144,4 +146,4 @@ Il piano completo è in [docs/piano.md](docs/piano.md).
 
 ## Licenza
 
-KAAST è distribuito con licenza [GPL-3.0-or-later](LICENSE): chiunque può usarlo, studiarlo e modificarlo, e le versioni modificate distribuite devono restare open source.
+ICARO è distribuito con licenza [GPL-3.0-or-later](LICENSE): chiunque può usarlo, studiarlo e modificarlo, e le versioni modificate distribuite devono restare open source.

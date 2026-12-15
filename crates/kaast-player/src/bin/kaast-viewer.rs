@@ -1,4 +1,4 @@
-//! Spettatore KAAST: entra in una stanza con il codice e guarda il film dell'host.
+//! Spettatore ICARO: entra in una stanza con il codice e guarda il film dell'host.
 //!
 //! ```text
 //! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json]

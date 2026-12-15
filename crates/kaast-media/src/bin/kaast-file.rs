@@ -109,7 +109,7 @@ fn cmd_probe(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     let Some(track) = info.video else {
         println!(
-            "\nPiano: il codec {} va ricodificato (KAAST invia diretti solo H.264, HEVC e AV1).",
+            "\nPiano: il codec {} va ricodificato (ICARO invia diretti solo H.264, HEVC e AV1).",
             info.video_codec_name
         );
         return Ok(());

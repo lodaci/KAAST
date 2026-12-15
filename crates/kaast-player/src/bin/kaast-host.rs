@@ -166,7 +166,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let info = source.stream_info(&title);
     let Some(format) = info.video else {
         return Err(
-            "questo video va ricodificato: per ora KAAST invia solo H.264, HEVC e AV1".into(),
+            "questo video va ricodificato: per ora ICARO invia solo H.264, HEVC e AV1".into(),
         );
     };
 

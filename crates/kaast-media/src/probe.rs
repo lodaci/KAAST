@@ -16,7 +16,7 @@ pub struct MediaInfo {
     pub container: String,
     /// Codec video come lo chiama FFmpeg (ad esempio `hevc`).
     pub video_codec_name: String,
-    /// `None` se il codec non è tra quelli che KAAST invia senza ricodifica.
+    /// `None` se il codec non è tra quelli che ICARO invia senza ricodifica.
     pub video: Option<FileVideoTrack>,
     pub video_resolution: Resolution,
     pub pixel_format: String,

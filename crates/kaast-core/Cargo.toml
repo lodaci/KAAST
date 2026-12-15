@@ -1,6 +1,6 @@
 [package]
 name = "kaast-core"
-description = "Tipi condivisi di KAAST: modalità, codec, configurazione dello stream, codici di sessione"
+description = "Tipi condivisi di ICARO: modalità, codec, configurazione dello stream, codici di sessione"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -98,11 +98,11 @@ function onEvent(e) {
 
 async function init() {
   if (!invoke) {
-    $("info").textContent = "Apri questa pagina dall'app KAAST.";
+    $("info").textContent = "Apri questa pagina dall'app ICARO.";
     return;
   }
   const info = await invoke("system_info");
-  $("info").textContent = `KAAST ${info.version} · ${info.os} ${info.arch}`;
+  $("info").textContent = `ICARO ${info.version} · ${info.os} ${info.arch}`;
 
   $("server").value = localStorage.getItem("kaast-server") || "";
   $("lan").checked = localStorage.getItem("kaast-lan") === "1";

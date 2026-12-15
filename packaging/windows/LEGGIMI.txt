@@ -1,4 +1,4 @@
-KAAST per Windows - versione di prova (Fase 0)
+ICARO per Windows - versione di prova (Fase 0)
 ==============================================
 
 Contiene:
@@ -38,5 +38,5 @@ Nella finestra dello spettatore: F o doppio clic per lo schermo intero,
 Esc per uscirne, Q per chiudere. Il titolo della finestra dice se il video
 è decodificato dalla GPU (D3D11VA) o in software.
 
-KAAST è software libero con licenza GPL-3.0-or-later (vedi LICENSE).
+ICARO è software libero con licenza GPL-3.0-or-later (vedi LICENSE).
 Le DLL di FFmpeg sono la build GPL di BtbN (https://github.com/BtbN/FFmpeg-Builds).

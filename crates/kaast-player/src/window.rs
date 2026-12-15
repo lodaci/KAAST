@@ -131,7 +131,7 @@ impl App {
         } else {
             self.waiting.clone()
         };
-        w.set_title(&format!("KAAST · {} · {state}", self.title));
+        w.set_title(&format!("ICARO · {} · {state}", self.title));
     }
 }
 
@@ -147,7 +147,7 @@ impl ApplicationHandler for App {
             (w, h) => (w, h),
         };
         let attrs = Window::default_attributes()
-            .with_title(format!("KAAST · {}", self.title))
+            .with_title(format!("ICARO · {}", self.title))
             .with_inner_size(winit::dpi::LogicalSize::new(w, h));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),

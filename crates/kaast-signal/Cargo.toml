@@ -1,6 +1,6 @@
 [package]
 name = "kaast-signal"
-description = "Server di segnalazione di KAAST: crea le stanze e inoltra offerte e candidati WebRTC"
+description = "Server di segnalazione di ICARO: crea le stanze e inoltra offerte e candidati WebRTC"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

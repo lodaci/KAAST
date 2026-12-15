@@ -1,4 +1,4 @@
-//! App desktop di KAAST: ospitare un film o entrare in una stanza senza terminale.
+//! App desktop di ICARO: ospitare un film o entrare in una stanza senza terminale.
 //!
 //! La riproduzione resta negli strumenti `kaast-host` e `kaast-viewer`, che l'app avvia
 //! come processi accanto a sé (stessa cartella dell'eseguibile, altrimenti dal PATH) con
@@ -35,7 +35,7 @@ fn system_info() -> SystemInfo {
 #[derive(Default)]
 struct Running(Mutex<Option<(Child, Option<ChildStdin>)>>);
 
-/// Dove si trova uno strumento di KAAST: `KAAST_BIN_DIR`, la cartella dell'app, poi il PATH.
+/// Dove si trova uno strumento di ICARO: `KAAST_BIN_DIR`, la cartella dell'app, poi il PATH.
 fn tool_path(name: &str) -> PathBuf {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let dirs = std::env::var_os("KAAST_BIN_DIR")
@@ -222,7 +222,7 @@ pub fn run() {
             stop
         ])
         .build(tauri::generate_context!())
-        .expect("errore all'avvio di KAAST")
+        .expect("errore all'avvio di ICARO")
         .run(|app, event| {
             // Chiudendo l'app si chiude anche la sessione.
             if let tauri::RunEvent::Exit = event {

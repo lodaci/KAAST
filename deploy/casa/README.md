@@ -1,4 +1,4 @@
-# Server di KAAST a casa (Intel NUC o simili)
+# Server di ICARO a casa (Intel NUC o simili)
 
 Questa guida mette il server delle stanze e il relay TURN su un piccolo computer di casa
 sempre acceso, per esempio un Intel NUC7i5BNH. Basta e avanza: il server usa pochi MB di
@@ -44,7 +44,7 @@ Ubuntu installa da solo gli aggiornamenti di sicurezza.
    `mio-kaast.duckdns.org`.
 3. Copia il **token** che compare in alto nella pagina.
 
-## 3. Scaricare KAAST e configurarlo
+## 3. Scaricare ICARO e configurarlo
 
 ```sh
 git clone https://github.com/lodaci/KAAST.git
@@ -78,7 +78,7 @@ Non aprire altre porte, in particolare non la 22 (SSH).
 
 Alcuni operatori, tra cui Iliad, dividono lo stesso indirizzo pubblico tra più clienti
 e a ciascuno lasciano solo una fascia di porte: il router rifiuta 80, 443 e 3478 e
-chiede una porta maggiore di 49152. KAAST funziona lo stesso con porte alte. Aggiungi
+chiede una porta maggiore di 49152. ICARO funziona lo stesso con porte alte. Aggiungi
 in `deploy/.env`:
 
 ```
