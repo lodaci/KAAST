@@ -6,11 +6,11 @@
 # servirà invece l'elenco dei sorgenti generato da flatpak-cargo-generator.
 id: io.github.lodaci.kaast
 runtime: org.gnome.Platform
-runtime-version: '48'
+runtime-version: '49'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-  - org.freedesktop.Sdk.Extension.llvm19
+  - org.freedesktop.Sdk.Extension.llvm20
 command: kaast-desktop
 finish-args:
   - --share=ipc
@@ -44,11 +44,11 @@ modules:
   - name: icaro
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm19/bin
-      prepend-ld-library-path: /usr/lib/sdk/llvm19/lib
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
       env:
         CARGO_HOME: /run/build/icaro/cargo
-        LIBCLANG_PATH: /usr/lib/sdk/llvm19/lib
+        LIBCLANG_PATH: /usr/lib/sdk/llvm20/lib
         PKG_CONFIG_PATH: /app/lib/pkgconfig
       build-args:
         - --share=network
