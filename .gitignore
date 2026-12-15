@@ -8,3 +8,4 @@ apps/kaast-desktop/src-tauri/gen/
 /verifica.mkv
 /deploy/.env
 /deploy/.ip-pubblico
+apps/kaast-desktop/src-tauri/windows-extra/
