@@ -159,9 +159,10 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     );
     if args.window {
         println!(
-            "Immagini mostrate {}, di cui {} in ritardo; saltate {}.",
+            "Immagini mostrate {}, di cui {} in ritardo e {} a intervallo irregolare; saltate {}.",
             s.shown.load(Ordering::Relaxed),
             s.shown_late.load(Ordering::Relaxed),
+            s.shown_uneven.load(Ordering::Relaxed),
             pipeline.video.lock().expect("coda video").dropped,
         );
     }

@@ -42,6 +42,8 @@ pub struct PipelineStats {
     /// Immagini mostrate dalla finestra, e quante in ritardo di oltre 50 ms.
     pub shown: AtomicU64,
     pub shown_late: AtomicU64,
+    /// Immagini mostrate a un intervallo irregolare (scatti).
+    pub shown_uneven: AtomicU64,
 }
 
 /// Chi riceve le richieste di pausa e salto: l'host (per uno spettatore) o la
