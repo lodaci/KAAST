@@ -1,14 +1,15 @@
 //! Chi ospita: trasmette un file locale agli spettatori di una stanza e lo guarda con loro.
 //!
 //! ```text
-//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP]
+//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP] [--json]
 //! ```
 //!
 //! Apre una stanza sul server di segnalazione e stampa il codice da dare agli amici, poi
 //! apre la finestra del film, che parte in pausa. Spazio avvia e mette in pausa per tutti,
 //! le frecce saltano avanti e indietro (anche gli spettatori possono chiederlo).
 //! Con `--wait N` parte da solo quando N spettatori sono collegati. `--no-window`
-//! trasmette senza riprodurre: si comanda dal terminale.
+//! trasmette senza riprodurre: si comanda dal terminale. `--json` aggiunge righe
+//! `@kaast {...}` con gli eventi, lette dall'app desktop.
 
 use std::io::BufRead;
 use std::net::IpAddr;
@@ -26,7 +27,7 @@ use kaast_player::audio_out::AudioOutput;
 use kaast_player::window::{self, format_time};
 use kaast_player::Pipeline;
 
-const USAGE: &str = "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP]";
+const USAGE: &str = "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP] [--json]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 const COMMANDS: &str =
@@ -42,6 +43,7 @@ struct Args {
     bind: IpAddr,
     lan: bool,
     relay: bool,
+    json: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -56,6 +58,7 @@ fn parse_args() -> Result<Args, String> {
         bind: local_ip(),
         lan: false,
         relay: false,
+        json: false,
     };
     while let Some(flag) = it.next() {
         let mut value = || {
@@ -70,6 +73,7 @@ fn parse_args() -> Result<Args, String> {
             "--wait" => args.wait = Some(value()?.parse().map_err(|_| "--wait non valido")?),
             "--no-window" => args.window = false,
             "--lan" => args.lan = true,
+            "--json" => args.json = true,
             "--relay" => args.relay = true,
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
@@ -130,7 +134,10 @@ fn spawn_terminal(actions: Sender<Action>, quit: Sender<()>) {
     });
 }
 
-fn print_state(s: &PlaybackState, last: &mut Option<PlaybackState>) {
+fn print_state(s: &PlaybackState, last: &mut Option<PlaybackState>, json: bool) {
+    if json {
+        emit(&serde_json::json!({ "event": "state", "state": s }));
+    }
     let prev = last.replace(*s);
     let changed = prev.is_none_or(|p| p.paused != s.paused || p.epoch != s.epoch);
     if !changed {
@@ -175,21 +182,48 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         info.width, info.height
     );
     println!("Codice per gli spettatori: {}", room.code());
+    if args.json {
+        emit(&serde_json::json!({
+            "event": "room",
+            "code": room.code().to_string(),
+            "title": title,
+            "width": info.width,
+            "height": info.height,
+        }));
+    }
     println!("Traffico WebRTC da {}", args.bind);
 
     let viewers: Viewers = Arc::new(Mutex::new(Vec::new()));
     {
         let viewers = viewers.clone();
+        let json = args.json;
         std::thread::spawn(move || {
-            let result = room.serve(&viewers, |e| match e {
-                RoomEvent::ViewerJoined(id) => {
-                    println!("  spettatore {id} entrato, collegamento in corso")
+            let result = room.serve(&viewers, |e| {
+                let (id, what) = match e {
+                    RoomEvent::ViewerJoined(id) => {
+                        println!("  spettatore {id} entrato, collegamento in corso");
+                        (id, "joined")
+                    }
+                    RoomEvent::ViewerConnecting(id) => {
+                        println!("  spettatore {id} ha risposto");
+                        (id, "connecting")
+                    }
+                    RoomEvent::ViewerLeft(id) => {
+                        println!("  spettatore {id} uscito");
+                        (id, "left")
+                    }
+                };
+                if json {
+                    emit(&serde_json::json!({ "event": "viewer", "id": id, "what": what }));
                 }
-                RoomEvent::ViewerConnecting(id) => println!("  spettatore {id} ha risposto"),
-                RoomEvent::ViewerLeft(id) => println!("  spettatore {id} uscito"),
             });
             if let Err(e) = result {
                 eprintln!("server di segnalazione: {e}");
+                if json {
+                    emit(
+                        &serde_json::json!({ "event": "error", "message": format!("server delle stanze: {e}") }),
+                    );
+                }
             }
         });
     }
@@ -235,6 +269,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let session_viewers = viewers.clone();
     let local_tx = local.as_ref().map(|(_, tx)| tx.clone());
     let stay_open = args.window;
+    let json = args.json;
     let session = std::thread::spawn(move || {
         let mut session = Session::new(&mut source, &session_viewers).start_paused();
         if stay_open {
@@ -244,7 +279,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             session = session.with_local(tx);
         }
         let mut last = None;
-        session.run(&actions_rx, |s| print_state(s, &mut last))
+        session.run(&actions_rx, |s| print_state(s, &mut last, json))
     });
 
     if let Some((pipeline, tx)) = local {
@@ -298,6 +333,14 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Riga di evento per l'app desktop.
+fn emit(value: &serde_json::Value) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "@kaast {value}");
+    let _ = out.flush();
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(a) => a,
@@ -306,10 +349,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let json = args.json;
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("errore: {e}");
+            if json {
+                emit(&serde_json::json!({ "event": "error", "message": e.to_string() }));
+            }
             ExitCode::FAILURE
         }
     }
