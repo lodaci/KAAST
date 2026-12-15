@@ -1,6 +1,6 @@
 [package]
 name = "kaast-codec"
-description = "Scelta e interfaccia dei codec video hardware per KAAST"
+description = "Scelta e interfaccia dei codec video hardware per ICARO"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

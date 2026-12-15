@@ -1,7 +1,7 @@
-//! Spettatore KAAST: entra in una stanza con il codice e guarda il film dell'host.
+//! Spettatore ICARO: entra in una stanza con il codice e guarda il film dell'host.
 //!
 //! ```text
-//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP]
+//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json]
 //! ```
 //!
 //! Apre una finestra con il video sincronizzato all'audio (F o doppio clic per lo
@@ -21,7 +21,7 @@ use kaast_net::{join_room, local_ip, PeerConfig};
 use kaast_player::audio_out::AudioOutput;
 use kaast_player::{window, Pipeline};
 
-const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP]";
+const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 struct Args {
@@ -32,6 +32,7 @@ struct Args {
     bind: IpAddr,
     lan: bool,
     relay: bool,
+    json: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -49,6 +50,7 @@ fn parse_args() -> Result<Args, String> {
         bind: local_ip(),
         lan: false,
         relay: false,
+        json: false,
     };
     while let Some(flag) = it.next() {
         let mut value = || {
@@ -60,6 +62,7 @@ fn parse_args() -> Result<Args, String> {
             "--out" => args.out = Some(value()?.into()),
             "--no-window" => args.window = false,
             "--lan" => args.lan = true,
+            "--json" => args.json = true,
             "--relay" => args.relay = true,
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
@@ -84,6 +87,15 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         "Entrato nella stanza {}: «{}» ({:?} {}x{}).",
         args.code, info.title, info.video, info.width, info.height
     );
+    if args.json {
+        emit(&serde_json::json!({
+            "event": "joined",
+            "code": args.code.to_string(),
+            "title": info.title,
+            "width": info.width,
+            "height": info.height,
+        }));
+    }
     let recorder = match &args.out {
         Some(path) => Some(Recorder::create(path, info.clone())?),
         None => None,
@@ -139,6 +151,21 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(b) = pipeline.backend() {
         println!("Decodifica video: {b}.");
     }
+    let decoded = s.video_frames.load(Ordering::Relaxed).max(1);
+    println!(
+        "Tempo per decodificare e convertire un'immagine: in media {:.1} ms, al massimo {:.1} ms.",
+        s.decode_us_total.load(Ordering::Relaxed) as f64 / decoded as f64 / 1000.0,
+        s.decode_us_max.load(Ordering::Relaxed) as f64 / 1000.0,
+    );
+    if args.window {
+        println!(
+            "Immagini mostrate {}, di cui {} in ritardo e {} a intervallo irregolare; saltate {}.",
+            s.shown.load(Ordering::Relaxed),
+            s.shown_late.load(Ordering::Relaxed),
+            s.shown_uneven.load(Ordering::Relaxed),
+            pipeline.video.lock().expect("coda video").dropped,
+        );
+    }
     if let Some(path) = &args.out {
         // Il salvataggio si chiude quando finisce la ricezione.
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -150,6 +177,14 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Riga di evento per l'app desktop.
+fn emit(value: &serde_json::Value) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "@kaast {value}");
+    let _ = out.flush();
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(a) => a,
@@ -158,10 +193,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let json = args.json;
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("errore: {e}");
+            if json {
+                emit(&serde_json::json!({ "event": "error", "message": e.to_string() }));
+            }
             ExitCode::FAILURE
         }
     }

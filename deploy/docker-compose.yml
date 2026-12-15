@@ -1,4 +1,4 @@
-# Server pubblico di KAAST: server delle stanze dietro HTTPS e, a richiesta, relay TURN.
+# Server pubblico di ICARO: server delle stanze dietro HTTPS e, a richiesta, relay TURN.
 #   KAAST_DOMAIN=203-0-113-7.sslip.io docker compose up -d --build
 # Con il relay (vedi README.md):
 #   KAAST_DOMAIN=... KAAST_TURN_SECRET=... docker compose --profile relay up -d --build

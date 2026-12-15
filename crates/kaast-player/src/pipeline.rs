@@ -36,6 +36,14 @@ pub struct PipelineStats {
     /// Frame arrivati dopo pacchetti persi.
     pub gaps: AtomicU64,
     pub decode_errors: AtomicU64,
+    /// Tempo totale e massimo per decodificare e convertire un frame, in µs.
+    pub decode_us_total: AtomicU64,
+    pub decode_us_max: AtomicU64,
+    /// Immagini mostrate dalla finestra, e quante in ritardo di oltre 50 ms.
+    pub shown: AtomicU64,
+    pub shown_late: AtomicU64,
+    /// Immagini mostrate a un intervallo irregolare (scatti).
+    pub shown_uneven: AtomicU64,
 }
 
 /// Chi riceve le richieste di pausa e salto: l'host (per uno spettatore) o la
@@ -303,7 +311,12 @@ impl Pipeline {
                 continue;
             }
             need_keyframe = false;
-            match decoder.decode(f.pts_us, &f.data) {
+            let started = Instant::now();
+            let result = decoder.decode(f.pts_us, &f.data);
+            let us = started.elapsed().as_micros() as u64;
+            self.stats.decode_us_total.fetch_add(us, Ordering::Relaxed);
+            self.stats.decode_us_max.fetch_max(us, Ordering::Relaxed);
+            match result {
                 Ok(frames) => {
                     self.stats.video_frames.fetch_add(1, Ordering::Relaxed);
                     let mut q = self.video.lock().expect("coda video");

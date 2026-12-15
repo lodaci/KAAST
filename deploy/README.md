@@ -1,4 +1,4 @@
-# Mettere online il server di KAAST
+# Mettere online il server di ICARO
 
 Per guardare un film con amici che non sono nella tua rete serve un server raggiungibile
 da Internet che faccia da "punto d'incontro": host e spettatori si scambiano lì il

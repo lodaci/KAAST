@@ -1,0 +1,72 @@
+# Flatpak di ICARO: app desktop, kaast-host e kaast-viewer, con FFmpeg compilato qui
+# (decodifica VAAPI, audio Opus). Per provarlo:
+#   flatpak-builder --user --install --force-clean build packaging/flatpak/io.github.lodaci.kaast.yml
+#   flatpak run io.github.lodaci.kaast
+# La compilazione di Rust scarica i crate da crates.io (--share=network): per Flathub
+# servirà invece l'elenco dei sorgenti generato da flatpak-cargo-generator.
+id: io.github.lodaci.kaast
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.llvm20
+command: kaast-desktop
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Video scelti a mano o scritti nel percorso; il selettore dei file passa comunque dal portale.
+  - --filesystem=xdg-videos:ro
+  - --filesystem=xdg-download:ro
+
+modules:
+  - name: ffmpeg
+    # Senza simboli di debug: con quelli di Rust il disco della CI non basta.
+    no-debuginfo: true
+    config-opts:
+      - --enable-shared
+      - --disable-static
+      - --enable-gpl
+      - --enable-libopus
+      - --enable-vaapi
+      - --disable-programs
+      - --disable-doc
+      - --disable-debug
+    cleanup:
+      - /share/ffmpeg
+    sources:
+      - type: git
+        url: https://github.com/FFmpeg/FFmpeg.git
+        tag: n7.1.2
+
+  - name: icaro
+    buildsystem: simple
+    no-debuginfo: true
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
+      env:
+        CARGO_HOME: /run/build/icaro/cargo
+        LIBCLANG_PATH: /usr/lib/sdk/llvm20/lib
+        PKG_CONFIG_PATH: /app/lib/pkgconfig
+        CARGO_PROFILE_RELEASE_DEBUG: '0'
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked -p kaast-desktop -p kaast-player --bin kaast-desktop --bin kaast-host --bin kaast-viewer
+      - install -Dm755 target/release/kaast-desktop /app/bin/kaast-desktop
+      - install -Dm755 target/release/kaast-host /app/bin/kaast-host
+      - install -Dm755 target/release/kaast-viewer /app/bin/kaast-viewer
+      - install -Dm644 packaging/flatpak/io.github.lodaci.kaast.desktop /app/share/applications/io.github.lodaci.kaast.desktop
+      - install -Dm644 packaging/flatpak/io.github.lodaci.kaast.metainfo.xml /app/share/metainfo/io.github.lodaci.kaast.metainfo.xml
+      - install -Dm644 apps/kaast-desktop/src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/io.github.lodaci.kaast.png
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - .flatpak-builder

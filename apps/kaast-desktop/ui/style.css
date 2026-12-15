@@ -1,13 +1,33 @@
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+[hidden] { display: none !important; }
 body { margin: 0; }
 main { max-width: 760px; margin: 0 auto; padding: 32px 24px; }
 h1 { margin: 0; font-size: 32px; letter-spacing: 0.08em; }
 .sub { opacity: 0.7; margin-top: 4px; }
+.server { margin-top: 24px; display: grid; gap: 6px; }
+.server label { font-size: 14px; opacity: 0.8; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px; }
-article { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 12px; padding: 16px; }
+article, #session { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 12px; padding: 16px; }
+#session { margin-top: 24px; }
 h2 { margin-top: 0; font-size: 18px; }
-button, input[type="text"], #code { font: inherit; padding: 8px 12px; border-radius: 8px; }
-button { margin-top: 12px; display: block; cursor: pointer; }
-#code { width: 100%; box-sizing: border-box; text-transform: uppercase; letter-spacing: 0.1em; }
-.result { font-size: 14px; opacity: 0.8; min-height: 1.4em; }
+button, input[type="text"], #code { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+input[type="text"], #code { box-sizing: border-box; width: 100%; background: transparent; color: inherit; }
+button { margin-top: 12px; cursor: pointer; background: #3b6cf6; color: white; border-color: transparent; }
+button.secondary { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 30%, transparent); }
+button:disabled { opacity: 0.5; cursor: default; }
+article button { display: block; }
+#code { text-transform: uppercase; letter-spacing: 0.1em; }
+.check { display: flex; gap: 6px; align-items: center; }
+.result { font-size: 14px; opacity: 0.8; min-height: 1.4em; word-break: break-all; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.row h2 { margin: 0; }
+.label { font-size: 13px; opacity: 0.7; margin: 0 0 4px; }
+.code { font-size: 30px; font-weight: 600; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+#code-box { margin-top: 16px; }
+.status { font-size: 16px; margin-top: 16px; font-variant-numeric: tabular-nums; }
+#controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.hint { font-size: 13px; opacity: 0.6; }
+.error { color: #d93a3a; min-height: 1.2em; }
+details { margin-top: 16px; font-size: 13px; }
+pre { max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 footer { margin-top: 32px; font-size: 12px; opacity: 0.6; }

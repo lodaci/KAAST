@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.lodaci.kaast</id>
+  <name>ICARO</name>
+  <summary>Guarda video insieme a distanza, alla qualità originale</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>
+      ICARO (Io CAsto ROba) serve a guardare un film insieme ad amici lontani. Chi ospita
+      sceglie un video dal suo computer: arriva agli spettatori così com'è, senza
+      ricodifica, e tutti lo guardano e lo ascoltano in sincrono.
+    </p>
+    <ul>
+      <li>Fino a 5 spettatori, collegati direttamente al computer di chi ospita</li>
+      <li>Pausa e salti valgono per tutti</li>
+      <li>Decodifica video in GPU quando possibile</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.lodaci.kaast.desktop</launchable>
+  <url type="homepage">https://github.com/lodaci/KAAST</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-15"/>
+  </releases>
+</component>

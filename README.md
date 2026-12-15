@@ -1,4 +1,6 @@
-# KAAST
+# ICARO
+
+**ICARO** sta per *Io CAsto ROba*. Il progetto si chiamava KAAST: la repo, i comandi (`kaast-host`, `kaast-viewer`, `kaast-signal`, `kaast-file`), i crate e le variabili `KAAST_*` mantengono per ora il vecchio nome.
 
 App open source per guardare video insieme a distanza (watch party). Chi ospita condivide un file video locale, inviato così com'è alla qualità originale, oppure schermo e audio del sistema; fino a 5 amici guardano e ascoltano in sincrono, fino a 4K nell'MVP e 8K in seguito.
 
@@ -29,13 +31,14 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 
 ### Compilare su Bazzite
 
-Bazzite è un sistema immutabile: KAAST si compila in un container [Distrobox](https://distrobox.it) Fedora, che condivide con il sistema la cartella home, la finestra, l'audio e la GPU.
+Bazzite è un sistema immutabile: ICARO si compila in un container [Distrobox](https://distrobox.it) Fedora, che condivide con il sistema la cartella home, la finestra, l'audio e la GPU.
 
 ```sh
 distrobox create --name kaast --image quay.io/fedora/fedora:latest   # con NVIDIA aggiungi --nvidia
 distrobox enter kaast
 sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
 sudo dnf install -y --allowerasing ffmpeg ffmpeg-devel clang gcc git gh pkgconf-pkg-config alsa-lib-devel pipewire-alsa
+sudo dnf install -y webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel   # per l'app desktop
 sudo dnf install -y mesa-va-drivers-freeworld   # GPU AMD (H.264 e HEVC in VAAPI); per Intel: intel-media-driver
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source ~/.cargo/env
 gh auth login && gh repo clone lodaci/KAAST && cd KAAST
@@ -103,6 +106,26 @@ Decide sempre l'host: le richieste degli spettatori arrivano a lui, che le appli
 Lo spettatore apre una finestra: il video è decodificato in GPU quando possibile (il titolo della finestra dice dove) ed è sincronizzato sull'audio. F o doppio clic per lo schermo intero, Esc per uscirne, Q per chiudere. `--out ricevuto.mkv` salva anche quello che arriva; `--no-window` riceve e salva soltanto. `KAAST_HWDEC=0` forza la decodifica software.
 Su Windows il firewall chiede di consentire il traffico alla prima esecuzione.
 
+### Con l'app desktop
+
+L'app (`apps/kaast-desktop`) fa le stesse cose senza terminale: scegli il video e apri la stanza, oppure inserisci il codice ed entra. Mostra il codice da dare agli amici, gli spettatori collegati, la posizione nel film e i pulsanti per avviare, mettere in pausa e saltare; il film si apre nella sua finestra, come con gli strumenti da terminale. L'indirizzo del server delle stanze si scrive una volta e resta salvato.
+
+Per ora l'app usa `kaast-host` e `kaast-viewer` che si trovano nella sua stessa cartella (altrimenti nel `PATH`, o in `KAAST_BIN_DIR`), quindi vanno compilati insieme:
+
+```sh
+cargo build --release -p kaast-player -p kaast-desktop
+./target/release/kaast-desktop
+```
+
+### Pacchetti
+
+La CI costruisce a ogni modifica, tra gli artifact della sua esecuzione su GitHub Actions:
+
+- `icaro-installer-windows`: installer di ICARO per Windows (NSIS, per l'utente corrente), con `kaast-host`, `kaast-viewer` e le librerie di FFmpeg;
+- `icaro-x86_64.flatpak` (artifact del job «Flatpak di ICARO»): da installare con `flatpak install --user icaro.flatpak`, poi `flatpak run io.github.lodaci.kaast`. Si costruisce anche in locale con `flatpak-builder --user --install --force-clean build packaging/flatpak/io.github.lodaci.kaast.yml`.
+
+Non sono ancora firmati né pubblicati su Flathub.
+
 ### Guardare insieme via Internet
 
 Serve un server delle stanze raggiungibile da Internet: la guida è in [deploy/README.md](deploy/README.md) (Docker, HTTPS automatico), e per un computer di casa sempre acceso in [deploy/casa/README.md](deploy/casa/README.md). Host e spettatori lo indicano con `--server wss://NOME_DEL_SERVER/ws`. Ogni computer scopre il proprio indirizzo pubblico con STUN, che basta con la maggior parte dei router di casa. Quando il collegamento diretto non riesce (alcuni operatori mobili, reti aziendali), audio e video passano dal relay TURN del server, se è stato attivato. `--lan` resta in rete locale, `--relay` usa solo il relay.
@@ -133,4 +156,4 @@ Il piano completo è in [docs/piano.md](docs/piano.md).
 
 ## Licenza
 
-KAAST è distribuito con licenza [GPL-3.0-or-later](LICENSE): chiunque può usarlo, studiarlo e modificarlo, e le versioni modificate distribuite devono restare open source.
+ICARO è distribuito con licenza [GPL-3.0-or-later](LICENSE): chiunque può usarlo, studiarlo e modificarlo, e le versioni modificate distribuite devono restare open source.

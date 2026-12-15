@@ -1,4 +1,4 @@
-# Piano di KAAST
+# Piano di ICARO
 
 Il piano dettagliato (requisiti, architettura, scelte tecnologiche, banda, fasi e rischi) è mantenuto come documento condiviso:
 [Piano dell'app desktop di screen sharing](https://claude.ai/artifact/Ew4w5nLgiNrT7yCg2Mhmdo).
@@ -7,7 +7,7 @@ Il piano dettagliato (requisiti, architettura, scelte tecnologiche, banda, fasi 
 
 | Tema | Decisione |
 | --- | --- |
-| Nome | KAAST |
+| Nome | ICARO |
 | Uso principale | watch party: video e audio fluidi visti insieme |
 | Piattaforme MVP | Windows per il prototipo, poi Linux Fedora e Bazzite; macOS dopo |
 | Controllo remoto | non previsto |

@@ -1,6 +1,6 @@
 [package]
 name = "kaast-media"
-description = "Modalità file di KAAST: legge un video locale, passa il video senza ricodifica e converte l'audio in Opus"
+description = "Modalità file di ICARO: legge un video locale, passa il video senza ricodifica e converte l'audio in Opus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
