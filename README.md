@@ -38,6 +38,7 @@ distrobox create --name kaast --image quay.io/fedora/fedora:latest   # con NVIDI
 distrobox enter kaast
 sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
 sudo dnf install -y --allowerasing ffmpeg ffmpeg-devel clang gcc git gh pkgconf-pkg-config alsa-lib-devel pipewire-alsa
+sudo dnf install -y webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel   # per l'app desktop
 sudo dnf install -y mesa-va-drivers-freeworld   # GPU AMD (H.264 e HEVC in VAAPI); per Intel: intel-media-driver
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source ~/.cargo/env
 gh auth login && gh repo clone lodaci/KAAST && cd KAAST
