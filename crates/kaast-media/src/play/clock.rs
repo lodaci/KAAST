@@ -26,7 +26,28 @@ struct Anchor {
 /// Orologio condiviso tra uscita audio e finestra.
 #[derive(Clone, Default)]
 pub struct PlaybackClock {
-    anchor: Arc<Mutex<Option<Anchor>>>,
+    inner: Arc<Mutex<ClockState>>,
+}
+
+#[derive(Default)]
+struct ClockState {
+    anchor: Option<Anchor>,
+    /// In pausa: il tempo resta fermo a questo valore (`None` se non era ancora partito).
+    paused: Option<Option<i64>>,
+}
+
+impl ClockState {
+    fn now_us(&self, now: Instant) -> Option<i64> {
+        if let Some(frozen) = self.paused {
+            return frozen;
+        }
+        let a = self.anchor?;
+        let mut elapsed = now.saturating_duration_since(a.at);
+        if a.from_audio {
+            elapsed = elapsed.min(MAX_EXTRAPOLATION);
+        }
+        Some(a.pts_us + elapsed.as_micros() as i64)
+    }
 }
 
 impl PlaybackClock {
@@ -34,32 +55,74 @@ impl PlaybackClock {
         Self::default()
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, ClockState> {
+        self.inner.lock().expect("orologio")
+    }
+
     /// Chiamato dall'uscita audio: il campione con questo PTS esce dalle casse in `at`.
+    /// In pausa viene ignorato.
     pub fn sync_to_audio(&self, pts_us: i64, at: Instant) {
-        *self.anchor.lock().expect("orologio") = Some(Anchor {
-            pts_us,
-            at,
-            from_audio: true,
-        });
+        let mut s = self.lock();
+        if s.paused.is_none() {
+            s.anchor = Some(Anchor {
+                pts_us,
+                at,
+                from_audio: true,
+            });
+        }
     }
 
     /// Avvia l'orologio sul tempo reale (trasmissione senza audio).
     pub fn start_wallclock(&self, pts_us: i64, at: Instant) {
-        *self.anchor.lock().expect("orologio") = Some(Anchor {
+        let mut s = self.lock();
+        s.anchor = Some(Anchor {
             pts_us,
             at,
             from_audio: false,
         });
+        if s.paused.is_some() {
+            s.paused = Some(Some(pts_us));
+        }
     }
 
     /// Tempo di riproduzione attuale in µs, `None` prima dell'avvio.
     pub fn now_us(&self, now: Instant) -> Option<i64> {
-        let a = (*self.anchor.lock().expect("orologio"))?;
-        let mut elapsed = now.saturating_duration_since(a.at);
-        if a.from_audio {
-            elapsed = elapsed.min(MAX_EXTRAPOLATION);
+        self.lock().now_us(now)
+    }
+
+    /// Ferma il tempo dove si trova.
+    pub fn pause(&self, now: Instant) {
+        let mut s = self.lock();
+        if s.paused.is_none() {
+            s.paused = Some(s.now_us(now));
         }
-        Some(a.pts_us + elapsed.as_micros() as i64)
+    }
+
+    /// Riparte da dove si era fermato.
+    pub fn resume(&self, now: Instant) {
+        let mut s = self.lock();
+        if let Some(frozen) = s.paused.take() {
+            if let (Some(pts_us), Some(a)) = (frozen, s.anchor) {
+                s.anchor = Some(Anchor {
+                    pts_us,
+                    at: now,
+                    from_audio: a.from_audio,
+                });
+            }
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.lock().paused.is_some()
+    }
+
+    /// Dopo un salto: l'orologio riparte con i nuovi campioni (resta in pausa se lo era).
+    pub fn reset(&self) {
+        let mut s = self.lock();
+        s.anchor = None;
+        if s.paused.is_some() {
+            s.paused = Some(None);
+        }
     }
 }
 
@@ -160,6 +223,11 @@ impl VideoQueue {
         self.frames.is_empty()
     }
 
+    /// Svuota la coda (dopo un salto).
+    pub fn clear(&mut self) {
+        self.frames.clear();
+    }
+
     /// PTS della prima immagine in coda.
     pub fn first_pts_us(&self) -> Option<i64> {
         self.frames.front().map(|f| f.pts_us)
@@ -213,6 +281,22 @@ mod tests {
         );
         // Audio fermo da un secondo: l'orologio non va oltre 150 ms.
         assert_eq!(clock.now_us(t0 + Duration::from_secs(1)), Some(1_150_000));
+    }
+
+    #[test]
+    fn pause_freezes_and_resume_continues() {
+        let clock = PlaybackClock::new();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        clock.sync_to_audio(1_000_000, t0);
+        clock.pause(t0 + ms(40));
+        // L'audio in pausa non sposta l'orologio.
+        clock.sync_to_audio(5_000_000, t0 + ms(50));
+        assert_eq!(clock.now_us(t0 + ms(3_000)), Some(1_040_000));
+        clock.resume(t0 + ms(3_000));
+        assert_eq!(clock.now_us(t0 + ms(3_020)), Some(1_060_000));
+        clock.reset();
+        assert_eq!(clock.now_us(t0 + ms(3_020)), None);
     }
 
     #[test]

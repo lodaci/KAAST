@@ -11,8 +11,8 @@ App open source per guardare video insieme a distanza (watch party). Chi ospita 
 | `crates/kaast-core` | tipi condivisi: modalità *Fluida* e *Fedele*, codec, configurazione dello stream, codici di sessione |
 | `crates/kaast-capture` | interfacce di cattura video e audio, sorgente di prova, segnaposto per Windows (WGC, WASAPI) e Linux (portale, PipeWire) |
 | `crates/kaast-codec` | scelta del codec in base alla GPU (AV1 o HEVC 4:2:0 per i video, HEVC 4:4:4 per il desktop), interfaccia degli encoder e piano della modalità file (invio diretto o ricodifica) |
-| `crates/kaast-media` | modalità file: legge un video locale con FFmpeg, passa il video senza ricodifica, converte l'audio in Opus mantenendo la sincronia; strumenti `kaast-file` e `kaast-host` |
-| `crates/kaast-player` | player dello spettatore: decodifica video in GPU (D3D11VA, VAAPI, CUDA, con ripiego software), audio Opus come orologio, finestra wgpu; strumento `kaast-viewer` |
+| `crates/kaast-media` | modalità file: legge un video locale con FFmpeg, passa il video senza ricodifica, converte l'audio in Opus mantenendo la sincronia, invia il film con pausa e salti comuni; strumento `kaast-file` |
+| `crates/kaast-player` | player dello spettatore: decodifica video in GPU (D3D11VA, VAAPI, CUDA, con ripiego software), audio Opus come orologio, finestra wgpu; strumenti `kaast-host` (chi ospita, che guarda insieme agli altri) e `kaast-viewer` |
 | `crates/kaast-net` | trasporto WebRTC (str0m): una connessione diretta dall'host a ogni spettatore, video senza ricodifica e audio Opus; client del server di segnalazione |
 | `crates/kaast-signal` | server di segnalazione WebSocket: stanze con codice, inoltro di offerte e candidati WebRTC |
 | `apps/kaast-desktop` | app desktop Tauri 2 (UI in `ui/`, core Rust in `src-tauri/`) |
@@ -77,7 +77,7 @@ Su un computer della rete avvia il server di segnalazione, poi su quello con il 
 
 ```sh
 cargo run --release -p kaast-signal
-cargo run --release -p kaast-media --bin kaast-host -- film.mkv --server ws://IP_DEL_SERVER:8787/ws
+cargo run --release -p kaast-player --bin kaast-host -- film.mkv --server ws://IP_DEL_SERVER:8787/ws
 ```
 
 L'host stampa un codice tipo `ABCD-EFGH`. Ogni spettatore (fino a 5) entra con:
@@ -86,7 +86,19 @@ L'host stampa un codice tipo `ABCD-EFGH`. Ogni spettatore (fino a 5) entra con:
 cargo run --release -p kaast-player --bin kaast-viewer -- ABCD-EFGH --server ws://IP_DEL_SERVER:8787/ws
 ```
 
-Quando gli spettatori sono collegati, premi Invio sull'host (oppure usa `--wait N` per partire con N spettatori). Il video arriva così com'è (H.264, HEVC o AV1), l'audio in Opus.
+L'host apre la sua finestra del film, in pausa: quando gli spettatori sono collegati premi Spazio (oppure usa `--wait N` per partire con N spettatori). Chi ospita guarda nella sua finestra insieme agli altri, con gli stessi frame che riceve ogni spettatore. Il video arriva così com'è (H.264, HEVC o AV1), l'audio in Opus.
+
+Comandi, uguali nelle finestre di host e spettatori:
+
+| Tasto | Azione |
+| --- | --- |
+| Spazio o K | pausa e ripresa per tutti |
+| ← → (o J, L) | 10 secondi indietro o avanti |
+| ↑ ↓ | 1 minuto avanti o indietro |
+| F o doppio clic | schermo intero (Esc per uscire) |
+| Q | chiude la finestra |
+
+Decide sempre l'host: le richieste degli spettatori arrivano a lui, che le applica e avvisa tutti. Un salto riparte dal keyframe più vicino (in avanti per i salti in avanti). Dal terminale dell'host funzionano anche Invio o `p` (pausa), `+30` e `-30` (salti in secondi), `vai 1:23:45` e `q`. `--no-window` trasmette senza riprodurre sul computer dell'host, ad esempio da un server.
 
 Lo spettatore apre una finestra: il video è decodificato in GPU quando possibile (il titolo della finestra dice dove) ed è sincronizzato sull'audio. F o doppio clic per lo schermo intero, Esc per uscirne, Q per chiudere. `--out ricevuto.mkv` salva anche quello che arriva; `--no-window` riceve e salva soltanto. `KAAST_HWDEC=0` forza la decodifica software.
 Su Windows il firewall chiede di consentire il traffico alla prima esecuzione.
@@ -107,6 +119,8 @@ Messaggi JSON su `ws://<host>:8787/ws`:
 Il `payload` di `signal` è `{"kind":"offer","sdp":"...","info":{...}}` dall'host (con codec, risoluzione e titolo) e `{"kind":"answer","sdp":"..."}` dallo spettatore. Gli SDP contengono già i candidati ICE, quindi basta uno scambio.
 
 Il server non vede mai audio o video: inoltra solo i messaggi che servono ad aprire la connessione WebRTC diretta.
+
+Pausa e salti viaggiano sulla connessione diretta, in un canale dati WebRTC (`kaast-control`) con messaggi JSON: l'host manda `{"type":"state","paused":...,"epoch":...,"position_us":...,"duration_us":...}` a ogni cambiamento, gli spettatori chiedono con `{"type":"request","action":"toggle-pause"}` o `{"type":"request","action":"seek-by","delta_us":...}`. Ogni salto apre un nuovo tratto (`epoch`), indicato anche in ogni pacchetto RTP accanto al tempo di presentazione: chi riceve svuota le code e riparte dal nuovo punto.
 
 ## Roadmap
 

@@ -130,6 +130,11 @@ impl VideoDecoder {
         self.drain()
     }
 
+    /// Dimentica le immagini in corso (dopo un salto): il prossimo frame deve essere un keyframe.
+    pub fn reset(&mut self) {
+        self.decoder.flush();
+    }
+
     /// Restituisce le immagini ancora trattenute dal decoder (fine trasmissione).
     pub fn flush(&mut self) -> Result<Vec<VideoFrame>, MediaError> {
         self.decoder.send_eof()?;

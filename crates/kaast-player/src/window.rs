@@ -3,6 +3,8 @@
 //! Le immagini arrivano in RGBA e vengono caricate in una texture; un triangolo che
 //! copre lo schermo le disegna mantenendo le proporzioni (bande nere ai lati).
 //! F o doppio clic: schermo intero. Esc: esce dallo schermo intero. Q: chiude.
+//! Spazio o K: pausa e ripresa per tutti. Frecce sinistra e destra (o J e L): 10 s
+//! indietro e avanti; frecce su e giù: 1 minuto avanti e indietro.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -14,7 +16,25 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
+use kaast_net::Action;
+
 use crate::Pipeline;
+
+/// Salto con le frecce sinistra e destra.
+const SEEK_SHORT_US: i64 = 10_000_000;
+/// Salto con le frecce su e giù.
+const SEEK_LONG_US: i64 = 60_000_000;
+
+/// Tempo in formato h:mm:ss o m:ss.
+pub fn format_time(us: i64) -> String {
+    let s = us.max(0) / 1_000_000;
+    let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
 
 const SHADER: &str = r#"
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
@@ -40,11 +60,13 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
 
 /// Apre la finestra e la tiene aggiornata finché l'utente la chiude o la trasmissione
 /// finisce. Va chiamata dal thread principale.
-pub fn run(pipeline: Arc<Pipeline>, title: String) -> Result<(), String> {
+/// `waiting` è il testo da mostrare prima che la riproduzione parta.
+pub fn run(pipeline: Arc<Pipeline>, title: String, waiting: &str) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = App {
         pipeline,
         title,
+        waiting: waiting.to_owned(),
         window: None,
         gfx: None,
         last_title_update: Instant::now(),
@@ -61,6 +83,7 @@ pub fn run(pipeline: Arc<Pipeline>, title: String) -> Result<(), String> {
 struct App {
     pipeline: Arc<Pipeline>,
     title: String,
+    waiting: String,
     window: Option<Arc<Window>>,
     gfx: Option<Gfx>,
     last_title_update: Instant,
@@ -83,17 +106,30 @@ impl App {
         self.last_title_update = Instant::now();
         let Some(w) = &self.window else { return };
         let p = &self.pipeline;
+        let position = p.playback_state().map(|s| {
+            let mut t = format_time(s.position_us);
+            if s.duration_us > 0 {
+                t = format!("{t} / {}", format_time(s.duration_us));
+            }
+            t
+        });
         let state = if p.ended.load(Ordering::Relaxed) {
             "trasmissione finita".to_owned()
+        } else if p.is_paused() && p.started.load(Ordering::Relaxed) {
+            format!("in pausa · {}", position.unwrap_or_default())
         } else if p.started.load(Ordering::Relaxed) {
             let dropped = p.video.lock().expect("coda video").dropped;
-            format!(
+            let stats = format!(
                 "decodifica {}, {} pacchetti persi, {dropped} immagini saltate",
                 p.backend().map_or("…".into(), |b| b.to_string()),
                 p.stats.gaps.load(Ordering::Relaxed)
-            )
+            );
+            match position {
+                Some(t) => format!("{t} · {stats}"),
+                None => stats,
+            }
         } else {
-            "in attesa dell'host…".to_owned()
+            self.waiting.clone()
         };
         w.set_title(&format!("KAAST · {} · {state}", self.title));
     }
@@ -142,6 +178,36 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let action = match event.logical_key.as_ref() {
+                    Key::Named(NamedKey::Space) | Key::Character("k" | "K") => {
+                        Some(Action::TogglePause)
+                    }
+                    Key::Named(NamedKey::ArrowLeft) | Key::Character("j" | "J") => {
+                        Some(Action::SeekBy {
+                            delta_us: -SEEK_SHORT_US,
+                        })
+                    }
+                    Key::Named(NamedKey::ArrowRight) | Key::Character("l" | "L") => {
+                        Some(Action::SeekBy {
+                            delta_us: SEEK_SHORT_US,
+                        })
+                    }
+                    Key::Named(NamedKey::ArrowUp) => Some(Action::SeekBy {
+                        delta_us: SEEK_LONG_US,
+                    }),
+                    Key::Named(NamedKey::ArrowDown) => Some(Action::SeekBy {
+                        delta_us: -SEEK_LONG_US,
+                    }),
+                    _ => None,
+                };
+                if let Some(a) = action {
+                    // Niente ripetizioni a tasto premuto: ogni salto riparte dal keyframe.
+                    if !event.repeat {
+                        self.pipeline.request(a);
+                        self.last_title_update = Instant::now() - Duration::from_secs(1);
+                    }
+                    return;
+                }
                 match event.logical_key.as_ref() {
                     Key::Character("f") | Key::Character("F") => self.toggle_fullscreen(),
                     Key::Character("q") | Key::Character("Q") => event_loop.exit(),
@@ -391,7 +457,14 @@ fn letterbox(win_w: u32, win_h: u32, img_w: u32, img_h: u32) -> (f32, f32, f32, 
 
 #[cfg(test)]
 mod tests {
-    use super::letterbox;
+    use super::{format_time, letterbox};
+
+    #[test]
+    fn times() {
+        assert_eq!(format_time(0), "0:00");
+        assert_eq!(format_time(75_400_000), "1:15");
+        assert_eq!(format_time(3_725_000_000), "1:02:05");
+    }
 
     #[test]
     fn letterbox_keeps_aspect_ratio() {

@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
+use str0m::channel::ChannelId;
 use str0m::format::Codec;
 use str0m::media::{Direction, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
@@ -14,7 +15,8 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 use crate::pacing::Pacer;
 use crate::turn::{Incoming, TurnClient};
 use crate::{
-    init_crypto, NetError, OutgoingFrame, PeerConfig, PeerEvent, ReceivedFrame, Track, VideoFormat,
+    init_crypto, Control, NetError, OutgoingFrame, PeerConfig, PeerEvent, ReceivedFrame, Track,
+    VideoFormat,
 };
 
 /// I timestamp RTP non possono essere negativi: tutto viene spostato di 10 s.
@@ -29,14 +31,24 @@ const TURN_TIMEOUT: Duration = Duration::from_millis(1500);
 const CLOSE_GRACE: Duration = Duration::from_millis(300);
 /// Pacchetti video trattenuti per i reinvii: un keyframe 4K occupa centinaia di pacchetti.
 const VIDEO_SEND_BUFFER: usize = 8_000;
+/// Dopo un salto il timestamp RTP riparte poco più avanti dell'ultimo inviato, così resta
+/// crescente anche tornando indietro nel film (str0m e chi riceve se lo aspettano).
+const EPOCH_RTP_GAP_US: i64 = 1_000_000;
+/// Nome del canale dati per i messaggi di controllo.
+const CONTROL_CHANNEL: &str = "kaast-control";
 
 /// Il tempo di presentazione viaggia in un'estensione dell'header RTP.
 ///
 /// Il timestamp RTP deve crescere nell'ordine di invio (ordine di decodifica), altrimenti
 /// str0m riordina i frame per timestamp e i B-frame arriverebbero nell'ordine sbagliato
-/// per il decoder. Per questo il timestamp RTP è solo crescente e il PTS vero sta qui.
+/// per il decoder. Per questo il timestamp RTP è solo crescente e il PTS vero sta qui,
+/// insieme al tratto di riproduzione (8 byte di PTS, poi 4 di tratto; gli host
+/// precedenti mandano solo il PTS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PresentationTime(i64);
+struct PresentationTime {
+    pts_us: i64,
+    epoch: u32,
+}
 
 #[derive(Debug)]
 struct PresentationTimeSerializer;
@@ -44,9 +56,10 @@ struct PresentationTimeSerializer;
 impl ExtensionSerializer for PresentationTimeSerializer {
     fn write_to(&self, buf: &mut [u8], ev: &ExtensionValues) -> usize {
         match ev.user_values.get::<PresentationTime>() {
-            Some(v) if buf.len() >= 8 => {
-                buf[..8].copy_from_slice(&v.0.to_be_bytes());
-                8
+            Some(v) if buf.len() >= 12 => {
+                buf[..8].copy_from_slice(&v.pts_us.to_be_bytes());
+                buf[8..12].copy_from_slice(&v.epoch.to_be_bytes());
+                12
             }
             _ => 0,
         }
@@ -56,9 +69,13 @@ impl ExtensionSerializer for PresentationTimeSerializer {
         let Some(bytes) = buf.get(..8) else {
             return false;
         };
-        ev.user_values.set(PresentationTime(i64::from_be_bytes(
-            bytes.try_into().expect("8 byte"),
-        )));
+        let epoch = buf
+            .get(8..12)
+            .map_or(0, |b| u32::from_be_bytes(b.try_into().expect("4 byte")));
+        ev.user_values.set(PresentationTime {
+            pts_us: i64::from_be_bytes(bytes.try_into().expect("8 byte")),
+            epoch,
+        });
         true
     }
 
@@ -199,6 +216,8 @@ impl SenderOffer {
         let audio_mid = cfg
             .audio
             .then(|| change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None));
+        // Affidabile e in ordine: pausa, salti e richieste degli spettatori.
+        change.add_channel(CONTROL_CHANNEL.into());
         let (offer, pending) = change.apply().expect("almeno una traccia nell'offerta");
         Ok(Self {
             rtc,
@@ -251,6 +270,13 @@ impl SenderPeer {
 
     pub fn events(&self) -> &Receiver<PeerEvent> {
         &self.events
+    }
+
+    /// Invia un messaggio sul canale di controllo (appena è aperto).
+    pub fn control(&self, msg: Control) -> Result<(), NetError> {
+        self.commands
+            .send(Command::Control(msg))
+            .map_err(|_| NetError::Closed)
     }
 
     pub fn close(mut self) -> Result<(), NetError> {
@@ -306,6 +332,11 @@ impl ReceiverPeer {
         let _ = self.commands.send(Command::RequestKeyframe);
     }
 
+    /// Invia messaggi di controllo all'host anche da altri thread (ad esempio la finestra).
+    pub fn controller(&self) -> ControlSender {
+        ControlSender(self.commands.clone())
+    }
+
     pub fn close(mut self) -> Result<(), NetError> {
         let _ = self.commands.send(Command::Close);
         self.thread
@@ -323,8 +354,21 @@ impl Drop for ReceiverPeer {
 
 enum Command {
     Send(OutgoingFrame),
+    Control(Control),
     RequestKeyframe,
     Close,
+}
+
+/// Invia messaggi sul canale di controllo di una connessione; si può clonare.
+#[derive(Clone)]
+pub struct ControlSender(Sender<Command>);
+
+impl ControlSender {
+    pub fn send(&self, msg: Control) -> Result<(), NetError> {
+        self.0
+            .send(Command::Control(msg))
+            .map_err(|_| NetError::Closed)
+    }
 }
 
 struct LoopState {
@@ -338,6 +382,16 @@ struct LoopState {
     /// Frame video in ricomposizione: str0m può consegnare un'unità di accesso in più
     /// parti con lo stesso timestamp (ad esempio i parametri HEVC separati dall'immagine).
     pending_video: Option<(MediaTime, ReceivedFrame, Instant)>,
+    /// Canale di controllo, quando è aperto.
+    channel: Option<ChannelId>,
+    /// Messaggi di controllo in attesa dell'apertura del canale.
+    pending_controls: Vec<Control>,
+    /// Tratto di riproduzione dell'ultimo frame inviato.
+    epoch: u32,
+    /// Spostamento (µs) tra PTS e timestamp RTP nel tratto attuale.
+    rtp_shift_us: i64,
+    /// Massimo timestamp RTP inviato, in µs.
+    last_rtp_us: i64,
 }
 
 impl LoopState {
@@ -350,6 +404,11 @@ impl LoopState {
             start: Instant::now(),
             last_video_rtp: None,
             pending_video: None,
+            channel: None,
+            pending_controls: Vec::new(),
+            epoch: 0,
+            rtp_shift_us: RTP_OFFSET_US,
+            last_rtp_us: 0,
         }
     }
 
@@ -362,6 +421,11 @@ impl LoopState {
             start: Instant::now(),
             last_video_rtp: None,
             pending_video: None,
+            channel: None,
+            pending_controls: Vec::new(),
+            epoch: 0,
+            rtp_shift_us: RTP_OFFSET_US,
+            last_rtp_us: 0,
         }
     }
 }
@@ -413,6 +477,7 @@ fn run(
                     if !handle_event(e, &mut state, &events) {
                         return Ok(());
                     }
+                    write_controls(&mut rtc, &mut state);
                 }
             }
         };
@@ -463,6 +528,15 @@ fn run(
                 }
                 Ok(Command::Send(frame)) => {
                     write_frame(&mut rtc, &mut state, frame)?;
+                    continue;
+                }
+                Ok(Command::Control(msg)) => {
+                    // Se il canale non si apre, si tengono solo gli ultimi messaggi.
+                    if state.pending_controls.len() >= 32 {
+                        state.pending_controls.remove(0);
+                    }
+                    state.pending_controls.push(msg);
+                    write_controls(&mut rtc, &mut state);
                     continue;
                 }
                 Ok(Command::RequestKeyframe) => {
@@ -554,17 +628,24 @@ fn handle_event(event: Event, state: &mut LoopState, events: &Sender<PeerEvent>)
         Event::KeyframeRequest(_) => {
             let _ = events.send(PeerEvent::KeyframeRequested);
         }
+        Event::ChannelOpen(id, label) if label == CONTROL_CHANNEL => state.channel = Some(id),
+        Event::ChannelClose(id) if state.channel == Some(id) => state.channel = None,
+        Event::ChannelData(d) if state.channel == Some(d.id) => match Control::decode(&d.data) {
+            Some(msg) => return events.send(PeerEvent::Control(msg)).is_ok(),
+            None => tracing::debug!("messaggio di controllo non riconosciuto"),
+        },
         Event::MediaData(d) => {
             let track = if d.params.spec().codec.is_audio() {
                 Track::Audio
             } else {
                 Track::Video
             };
-            let pts_us = match d.ext_vals.user_values.get::<PresentationTime>() {
-                Some(p) => p.0,
-                None => {
-                    d.time.rebase(str0m::media::Frequency::MICROS).numer() as i64 - RTP_OFFSET_US
-                }
+            let (pts_us, epoch) = match d.ext_vals.user_values.get::<PresentationTime>() {
+                Some(p) => (p.pts_us, p.epoch),
+                None => (
+                    d.time.rebase(str0m::media::Frequency::MICROS).numer() as i64 - RTP_OFFSET_US,
+                    0,
+                ),
             };
             let keyframe = d.is_keyframe();
             let frame = ReceivedFrame {
@@ -572,6 +653,7 @@ fn handle_event(event: Event, state: &mut LoopState, events: &Sender<PeerEvent>)
                 pts_us,
                 keyframe,
                 contiguous: d.contiguous,
+                epoch,
                 data: d.data,
             };
             if track == Track::Audio {
@@ -624,7 +706,14 @@ fn write_frame(rtc: &mut Rtc, state: &mut LoopState, frame: OutgoingFrame) -> Re
     else {
         return Ok(());
     };
-    let us = (frame.pts_us + RTP_OFFSET_US).max(0) as u64;
+    if frame.epoch != state.epoch {
+        // Salto: il nuovo tratto riparte poco dopo l'ultimo timestamp inviato.
+        state.epoch = frame.epoch;
+        state.rtp_shift_us = state.last_rtp_us + EPOCH_RTP_GAP_US - frame.pts_us;
+    }
+    let us = (frame.pts_us + state.rtp_shift_us).max(0);
+    state.last_rtp_us = state.last_rtp_us.max(us);
+    let us = us as u64;
     let time = match frame.track {
         Track::Video => {
             // Crescente nell'ordine di decodifica, anche con i B-frame.
@@ -638,7 +727,26 @@ fn write_frame(rtc: &mut Rtc, state: &mut LoopState, frame: OutgoingFrame) -> Re
     // str0m ordina i pacchetti in uscita per wallclock: deve seguire l'ordine di invio come il
     // timestamp RTP, quindi si ricava da quello e non dal PTS.
     let wallclock = state.start + Duration::from(time);
-    let writer = writer.user_extension_value(PresentationTime(frame.pts_us));
+    let writer = writer.user_extension_value(PresentationTime {
+        pts_us: frame.pts_us,
+        epoch: frame.epoch,
+    });
     writer.write(pt, wallclock, time, frame.data)?;
     Ok(())
+}
+
+/// Spedisce i messaggi di controllo in attesa, se il canale è aperto.
+fn write_controls(rtc: &mut Rtc, state: &mut LoopState) {
+    let Some(id) = state.channel else { return };
+    if state.pending_controls.is_empty() {
+        return;
+    }
+    let Some(mut channel) = rtc.channel(id) else {
+        return;
+    };
+    for msg in state.pending_controls.drain(..) {
+        if let Err(e) = channel.write(false, &msg.encode()) {
+            tracing::warn!(error = %e, "messaggio di controllo non inviato");
+        }
+    }
 }
