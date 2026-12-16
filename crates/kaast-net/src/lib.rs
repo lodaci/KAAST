@@ -12,6 +12,7 @@ mod control;
 mod pacing;
 mod peer;
 pub mod signaling;
+pub mod stats;
 pub mod stun;
 pub mod turn;
 

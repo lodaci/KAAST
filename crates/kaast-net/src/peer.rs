@@ -99,6 +99,7 @@ fn build_rtc(cfg: &PeerConfig, receiving: bool) -> Rtc {
         .set_send_buffer_video(VIDEO_SEND_BUFFER)
         // 10 s di pacchetti Opus (il predefinito è 50, cioè 1 s).
         .set_send_buffer_audio(500)
+        .set_stats_interval(crate::stats::enabled().then_some(crate::stats::INTERVAL))
         .set_extension(
             PTS_EXTENSION_ID,
             Extension::with_serializer(PTS_EXTENSION_URI, PresentationTimeSerializer),
@@ -455,6 +456,7 @@ fn run(
     let mut closing: Option<Instant> = None;
     // Pacchetti di str0m, distribuiti nel tempo invece che a raffica.
     let mut pacer = Pacer::new(Instant::now());
+    let mut stats = crate::stats::Collector::new();
     loop {
         // Svuota l'output di str0m fino al prossimo timeout.
         let rtc_timeout = loop {
@@ -473,6 +475,22 @@ fn run(
                     }
                     _ => pacer.push(Instant::now(), t.contents.to_vec(), t.destination),
                 },
+                Output::Event(Event::PeerStats(s)) => {
+                    let view = crate::stats::LoopView {
+                        relay: turn.as_ref().map(|tc| tc.relayed()),
+                        pacer_queue_max: pacer.take_queue_max(),
+                        pacer_rate_kbps: pacer.rate_kbps(),
+                    };
+                    stats.peer(&s, view);
+                }
+                Output::Event(Event::MediaEgressStats(s)) => {
+                    let video = Some(s.mid) == state.video_mid;
+                    stats.egress(&s, video);
+                }
+                Output::Event(Event::MediaIngressStats(s)) => {
+                    let video = Some(s.mid) == state.video_mid;
+                    stats.ingress(&s, video);
+                }
                 Output::Event(e) => {
                     if !handle_event(e, &mut state, &events) {
                         return Ok(());

@@ -1,7 +1,7 @@
 //! Chi ospita: trasmette un file locale agli spettatori di una stanza e lo guarda con loro.
 //!
 //! ```text
-//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP]
+//! kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP] [--stats FILE.csv]
 //! ```
 //!
 //! Apre una stanza sul server di segnalazione e stampa il codice da dare agli amici, poi
@@ -26,7 +26,7 @@ use kaast_player::audio_out::AudioOutput;
 use kaast_player::window::{self, format_time};
 use kaast_player::Pipeline;
 
-const USAGE: &str = "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP]";
+const USAGE: &str = "uso: kaast-host <file> [--server ws://IP:8787/ws] [--audio-track I] [--wait N] [--no-window] [--lan] [--relay] [--bind IP] [--stats FILE.csv]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 const COMMANDS: &str =
@@ -42,6 +42,7 @@ struct Args {
     bind: IpAddr,
     lan: bool,
     relay: bool,
+    stats: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -56,6 +57,7 @@ fn parse_args() -> Result<Args, String> {
         bind: local_ip(),
         lan: false,
         relay: false,
+        stats: None,
     };
     while let Some(flag) = it.next() {
         let mut value = || {
@@ -71,6 +73,7 @@ fn parse_args() -> Result<Args, String> {
             "--no-window" => args.window = false,
             "--lan" => args.lan = true,
             "--relay" => args.relay = true,
+            "--stats" => args.stats = Some(value()?.into()),
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
         }
@@ -306,6 +309,16 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let stats = match &args.stats {
+        Some(path) => kaast_net::stats::enable(path).map(|()| Some(path.clone())),
+        None => kaast_net::stats::enable_from_env()
+            .map(|()| std::env::var_os("KAAST_STATS").map(PathBuf::from)),
+    };
+    match stats {
+        Ok(Some(path)) => println!("Statistiche di rete in {}.", path.display()),
+        Ok(None) => {}
+        Err(e) => eprintln!("statistiche di rete non attive: {e}"),
+    }
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
