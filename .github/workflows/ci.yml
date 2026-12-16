@@ -1,9 +1,20 @@
 name: CI
 
+# I minuti di Actions di una repo privata sono contati (e su Windows valgono doppio):
+# le modifiche solo alla documentazione non avviano la CI, una nuova spinta sullo
+# stesso ramo ferma quella precedente, e pacchetti (zip e installer Windows, Flatpak)
+# si costruiscono solo su main o a mano (Actions > CI > Run workflow).
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "packaging/windows/LEGGIMI.txt"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "packaging/windows/LEGGIMI.txt"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -95,6 +106,7 @@ jobs:
       - run: cargo clippy -p kaast-media -p kaast-player --all-targets -- -D warnings
       - run: cargo test -p kaast-media -p kaast-player
       - name: Pacchetto pronto da provare
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           cargo build --release -p kaast-signal -p kaast-media -p kaast-player
@@ -107,15 +119,18 @@ jobs:
           Copy-Item packaging\windows\LEGGIMI.txt $out
           Copy-Item LICENSE $out
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: kaast-windows
           path: kaast-windows
           retention-days: 30
       # Installer dell'app desktop: ICARO con kaast-host, kaast-viewer e FFmpeg nella stessa cartella.
       - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request'
         with:
           node-version: 22
       - name: Installer di ICARO (NSIS)
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $extra = "apps\kaast-desktop\src-tauri\windows-extra"
@@ -128,6 +143,7 @@ jobs:
           Pop-Location
           Get-ChildItem target\release\bundle\nsis
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: icaro-installer-windows
           path: target/release/bundle/nsis/*.exe
@@ -135,6 +151,7 @@ jobs:
 
   flatpak:
     name: Flatpak di ICARO
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
