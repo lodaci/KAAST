@@ -119,7 +119,7 @@ cargo build --release -p kaast-player -p kaast-desktop
 
 ### Pacchetti
 
-La CI costruisce a ogni modifica, tra gli artifact della sua esecuzione su GitHub Actions:
+La CI li costruisce a ogni modifica di `main` (o a mano, da Actions > CI > Run workflow), tra gli artifact della sua esecuzione su GitHub Actions:
 
 - `icaro-installer-windows`: installer di ICARO per Windows (NSIS, per l'utente corrente), con `kaast-host`, `kaast-viewer` e le librerie di FFmpeg;
 - `icaro-x86_64.flatpak` (artifact del job «Flatpak di ICARO»): da installare con `flatpak install --user icaro.flatpak`, poi `flatpak run io.github.lodaci.kaast`. Si costruisce anche in locale con `flatpak-builder --user --install --force-clean build packaging/flatpak/io.github.lodaci.kaast.yml`.
