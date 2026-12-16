@@ -28,7 +28,7 @@ const STATE_EVERY: Duration = Duration::from_secs(2);
 /// Pacchetti letti al massimo dopo un salto per trovare il primo keyframe.
 const SEEK_SCAN_PACKETS: usize = 5_000;
 
-/// Formato WebRTC corrispondente al codec del file, se KAAST lo invia senza ricodifica.
+/// Formato WebRTC corrispondente al codec del file, se ICARO lo invia senza ricodifica.
 pub fn video_format(codec: VideoCodec) -> VideoFormat {
     match codec {
         VideoCodec::H264 => VideoFormat::H264,

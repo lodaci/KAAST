@@ -72,6 +72,8 @@ pub fn run(pipeline: Arc<Pipeline>, title: String, waiting: &str) -> Result<(), 
         last_title_update: Instant::now(),
         last_click: None,
         error: None,
+        refresh_us: 16_667,
+        last_shown: None,
     };
     event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
     match app.error {
@@ -89,9 +91,23 @@ struct App {
     last_title_update: Instant,
     last_click: Option<Instant>,
     error: Option<String>,
+    /// Durata di un aggiornamento dello schermo, in µs.
+    refresh_us: i64,
+    /// Ultima immagine mostrata: PTS e istante.
+    last_shown: Option<(i64, Instant)>,
 }
 
 impl App {
+    fn update_refresh(&mut self) {
+        let mhz = self
+            .window
+            .as_ref()
+            .and_then(|w| w.current_monitor())
+            .and_then(|m| m.refresh_rate_millihertz())
+            .filter(|&r| r >= 20_000);
+        self.refresh_us = mhz.map_or(16_667, |r| 1_000_000_000 / i64::from(r));
+    }
+
     fn toggle_fullscreen(&self) {
         if let Some(w) = &self.window {
             let full = w.fullscreen().is_some();
@@ -131,7 +147,7 @@ impl App {
         } else {
             self.waiting.clone()
         };
-        w.set_title(&format!("KAAST · {} · {state}", self.title));
+        w.set_title(&format!("ICARO · {} · {state}", self.title));
     }
 }
 
@@ -147,7 +163,7 @@ impl ApplicationHandler for App {
             (w, h) => (w, h),
         };
         let attrs = Window::default_attributes()
-            .with_title(format!("KAAST · {}", self.title))
+            .with_title(format!("ICARO · {}", self.title))
             .with_inner_size(winit::dpi::LogicalSize::new(w, h));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -167,11 +183,13 @@ impl ApplicationHandler for App {
         }
         window.request_redraw();
         self.window = Some(window);
+        self.update_refresh();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => self.update_refresh(),
             WindowEvent::Resized(size) => {
                 if let Some(g) = self.gfx.as_mut() {
                     g.resize(size.width, size.height);
@@ -239,13 +257,34 @@ impl ApplicationHandler for App {
                 if let Some(g) = self.gfx.as_mut() {
                     let now = Instant::now();
                     if let Some(clock) = self.pipeline.clock.now_us(now) {
+                        // L'immagine comparirà al prossimo aggiornamento dello schermo: si sceglie
+                        // quella più vicina a quel momento invece dell'ultima già passata, così
+                        // il ritmo resta regolare anche quando il suo tempo cade a metà.
                         let frame = self
                             .pipeline
                             .video
                             .lock()
                             .expect("coda video")
-                            .take_due(clock);
+                            .take_due(clock + self.refresh_us / 2);
                         if let Some(f) = frame {
+                            let stats = &self.pipeline.stats;
+                            stats.shown.fetch_add(1, Ordering::Relaxed);
+                            if clock - f.pts_us > 50_000 {
+                                stats.shown_late.fetch_add(1, Ordering::Relaxed);
+                            }
+                            // Mostrata dopo un intervallo diverso da quello del video di oltre
+                            // un aggiornamento e mezzo: uno scatto visibile.
+                            if let Some((pts, at)) = self.last_shown {
+                                let expected = f.pts_us - pts;
+                                let actual = now.duration_since(at).as_micros() as i64;
+                                if expected > 0
+                                    && expected < 200_000
+                                    && (actual - expected).abs() > self.refresh_us * 3 / 2
+                                {
+                                    stats.shown_uneven.fetch_add(1, Ordering::Relaxed);
+                                }
+                            }
+                            self.last_shown = Some((f.pts_us, now));
                             g.upload(&f);
                         }
                     }

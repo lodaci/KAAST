@@ -3,30 +3,69 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>KAAST</title>
+  <title>ICARO</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main>
-    <h1>KAAST</h1>
+    <h1>ICARO</h1>
     <p class="sub">Guarda video insieme, alla qualità originale.</p>
 
-    <section class="cards">
+    <section class="server">
+      <label for="server">Server delle stanze</label>
+      <input id="server" type="text" placeholder="wss://nome-del-server/ws" autocomplete="off" spellcheck="false" />
+      <label class="check"><input type="checkbox" id="lan" /> Solo rete locale</label>
+    </section>
+
+    <section class="cards" id="start">
       <article>
         <h2>Ospita</h2>
-        <p>Condividi schermo e audio con il tuo gruppo.</p>
-        <label><input type="checkbox" id="fedele" /> Modalità Fedele (testo e desktop)</label>
-        <button id="host">Crea una stanza</button>
-        <p id="host-result" class="result"></p>
+        <p>Scegli un video: arriva agli amici così com'è, senza ricodifica.</p>
+        <button id="pick" class="secondary">Scegli il video…</button>
+        <p id="file" class="result"></p>
+        <button id="host" disabled>Apri la stanza</button>
       </article>
       <article>
         <h2>Partecipa</h2>
         <p>Inserisci il codice che ti hanno inviato.</p>
-        <input id="code" placeholder="ABCD-EFGH" maxlength="9" autocomplete="off" />
+        <input id="code" placeholder="ABCD-EFGH" maxlength="9" autocomplete="off" spellcheck="false" />
         <button id="join" disabled>Entra</button>
-        <p class="result">La connessione arriva con la Fase 1.</p>
       </article>
     </section>
+
+    <section id="session" hidden>
+      <div class="row">
+        <div>
+          <p class="label" id="role"></p>
+          <h2 id="title"></h2>
+        </div>
+        <button id="stop" class="secondary">Chiudi</button>
+      </div>
+      <div id="code-box" hidden>
+        <p class="label">Codice per gli amici</p>
+        <div class="row">
+          <span id="room-code" class="code"></span>
+          <button id="copy" class="secondary">Copia</button>
+        </div>
+      </div>
+      <p id="status" class="status"></p>
+      <div id="controls" hidden>
+        <button data-cmd="-60" class="secondary">−1 min</button>
+        <button data-cmd="-10" class="secondary">−10 s</button>
+        <button data-cmd="p" id="play">Avvia</button>
+        <button data-cmd="+10" class="secondary">+10 s</button>
+        <button data-cmd="+60" class="secondary">+1 min</button>
+      </div>
+      <p id="viewers" class="result"></p>
+      <p class="hint">Nella finestra del film: Spazio pausa per tutti, frecce per saltare, F schermo intero.</p>
+    </section>
+
+    <p id="error" class="error" role="alert"></p>
+
+    <details>
+      <summary>Registro</summary>
+      <pre id="log"></pre>
+    </details>
 
     <footer id="info"></footer>
   </main>

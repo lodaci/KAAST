@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "KAAST",
+  "productName": "ICARO",
   "version": "0.1.0",
   "identifier": "io.github.lodaci.kaast",
   "build": {
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "KAAST",
+        "title": "ICARO",
         "width": 960,
         "height": 640,
         "minWidth": 640,

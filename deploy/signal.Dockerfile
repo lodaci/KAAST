@@ -1,4 +1,4 @@
-# Server delle stanze di KAAST. Compilato in un'immagine Rust e copiato in una minima.
+# Server delle stanze di ICARO. Compilato in un'immagine Rust e copiato in una minima.
 #   docker build -f deploy/signal.Dockerfile -t kaast-signal .
 FROM rust:1-slim-bookworm AS build
 WORKDIR /src

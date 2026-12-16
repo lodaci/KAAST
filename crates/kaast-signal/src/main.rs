@@ -28,7 +28,7 @@ async fn main() -> std::io::Result<()> {
     };
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    tracing::info!(%addr, max_viewers, "server di segnalazione KAAST in ascolto");
+    tracing::info!(%addr, max_viewers, "server di segnalazione ICARO in ascolto");
     axum::serve(listener, router(state))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

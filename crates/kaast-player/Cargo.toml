@@ -1,6 +1,6 @@
 [package]
 name = "kaast-player"
-description = "Player dello spettatore KAAST: riceve, decodifica in GPU e riproduce video e audio sincronizzati"
+description = "Player dello spettatore ICARO: riceve, decodifica in GPU e riproduce video e audio sincronizzati"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ winit = "0.30"
 wgpu = "31"
 pollster = "1"
 thiserror.workspace = true
+serde_json.workspace = true
 
 [[bin]]
 name = "kaast-host"

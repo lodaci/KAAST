@@ -1,6 +1,6 @@
 [package]
 name = "kaast-net"
-description = "Trasporto WebRTC di KAAST (str0m): dall'host a ogni spettatore, video e audio Opus"
+description = "Trasporto WebRTC di ICARO (str0m): dall'host a ogni spettatore, video e audio Opus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
