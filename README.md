@@ -132,6 +132,17 @@ Serve un server delle stanze raggiungibile da Internet: la guida è in [deploy/R
 
 Il server di segnalazione legge `KAAST_SIGNAL_ADDR` (indirizzo di ascolto) e `KAAST_MAX_VIEWERS` (spettatori per stanza, predefinito 5).
 
+#### Statistiche di rete
+
+Per capire come va una visione, host e spettatori possono salvare le statistiche di ogni connessione con `--stats FILE.csv` (oppure la variabile `KAAST_STATS=FILE.csv`):
+
+```sh
+kaast-host film.mkv --server wss://... --stats host.csv
+kaast-viewer CODICE --server wss://... --stats spettatore.csv
+```
+
+Ogni secondo, per ogni connessione, il file riceve una riga con percorso (`diretto` o `relay`) e indirizzi, RTT, banda in invio e in ricezione, perdita di pacchetti (in uscita secondo i rapporti dello spettatore, in entrata misurata), richieste di ritrasmissione (`nack`) e di keyframe (`pli`), pacchetti video, coda e velocità del pacing. Ogni 5 secondi un riepilogo compare anche sulla console, per esempio `[rete 2] invio diretto, rtt 24 ms, 21.3 Mbit/s, perdita 0.3%, nack +12`. Il CSV si apre con qualsiasi foglio di calcolo.
+
 ### Protocollo di segnalazione
 
 Messaggi JSON su `ws://<host>:8787/ws`:

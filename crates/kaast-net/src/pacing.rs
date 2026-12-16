@@ -37,6 +37,8 @@ pub(crate) struct Pacer {
     window_bytes: usize,
     /// Bitrate medio recente, in byte al secondo.
     average: f64,
+    /// Massima lunghezza della coda dall'ultima lettura (per le statistiche).
+    queue_max: usize,
 }
 
 impl Pacer {
@@ -48,6 +50,7 @@ impl Pacer {
             window_start: now,
             window_bytes: 0,
             average: 0.0,
+            queue_max: 0,
         }
     }
 
@@ -65,6 +68,7 @@ impl Pacer {
         self.update_average(now);
         self.window_bytes += data.len();
         self.queue.push_back((data, to));
+        self.queue_max = self.queue_max.max(self.queue.len());
     }
 
     fn update_average(&mut self, now: Instant) {
@@ -89,6 +93,16 @@ impl Pacer {
             .as_secs_f64();
         self.tokens = (self.tokens + elapsed * self.rate()).min(self.burst());
         self.last_refill = now;
+    }
+
+    /// Velocità di uscita attuale, in kbit/s.
+    pub(crate) fn rate_kbps(&self) -> u64 {
+        (self.rate() * 8.0 / 1000.0) as u64
+    }
+
+    /// Massima lunghezza raggiunta dalla coda dall'ultima chiamata.
+    pub(crate) fn take_queue_max(&mut self) -> usize {
+        std::mem::replace(&mut self.queue_max, self.queue.len())
     }
 
     /// Spedisce con `send` i pacchetti che possono uscire adesso. Restituisce l'istante

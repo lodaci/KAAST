@@ -1,7 +1,7 @@
 //! Spettatore ICARO: entra in una stanza con il codice e guarda il film dell'host.
 //!
 //! ```text
-//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json]
+//! kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json] [--stats FILE.csv]
 //! ```
 //!
 //! Apre una finestra con il video sincronizzato all'audio (F o doppio clic per lo
@@ -21,7 +21,7 @@ use kaast_net::{join_room, local_ip, PeerConfig};
 use kaast_player::audio_out::AudioOutput;
 use kaast_player::{window, Pipeline};
 
-const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json]";
+const USAGE: &str = "uso: kaast-viewer <codice> [--server ws://IP:8787/ws] [--out ricevuto.mkv] [--no-window] [--lan] [--relay] [--bind IP] [--json] [--stats FILE.csv]";
 const DEFAULT_SERVER: &str = "ws://127.0.0.1:8787/ws";
 
 struct Args {
@@ -32,6 +32,7 @@ struct Args {
     bind: IpAddr,
     lan: bool,
     relay: bool,
+    stats: Option<PathBuf>,
     json: bool,
 }
 
@@ -50,6 +51,7 @@ fn parse_args() -> Result<Args, String> {
         bind: local_ip(),
         lan: false,
         relay: false,
+        stats: None,
         json: false,
     };
     while let Some(flag) = it.next() {
@@ -64,6 +66,7 @@ fn parse_args() -> Result<Args, String> {
             "--lan" => args.lan = true,
             "--json" => args.json = true,
             "--relay" => args.relay = true,
+            "--stats" => args.stats = Some(value()?.into()),
             "--bind" => args.bind = value()?.parse().map_err(|_| "--bind non valido")?,
             other => return Err(format!("opzione sconosciuta: {other}\n{USAGE}")),
         }
@@ -193,6 +196,16 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let stats = match &args.stats {
+        Some(path) => kaast_net::stats::enable(path).map(|()| Some(path.clone())),
+        None => kaast_net::stats::enable_from_env()
+            .map(|()| std::env::var_os("KAAST_STATS").map(PathBuf::from)),
+    };
+    match stats {
+        Ok(Some(path)) => println!("Statistiche di rete in {}.", path.display()),
+        Ok(None) => {}
+        Err(e) => eprintln!("statistiche di rete non attive: {e}"),
+    }
     let json = args.json;
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
